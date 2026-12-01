@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>File Copy and Search Command Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warnbg:#fff1f0;--warnbd:#dc2626;--warnfg:#7f1d1d;--tabon:#1d4ed8}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warnbg:#2a1214;--warnbd:#ef4444;--warnfg:#fecaca;--tabon:#3b82f6;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem;margin-right:7rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+input[type=checkbox]{width:auto}
+code{font-family:ui-monospace,Consolas,monospace}
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0;border-bottom:1px solid var(--bd);padding-bottom:.6rem}
+.tabs button{background:var(--card);color:var(--fg);border:1px solid var(--bd);margin:0}
+.tabs button[aria-selected=true]{background:var(--tabon);color:#fff;border-color:var(--tabon)}
+.opts{border:1px solid var(--bd);border-radius:8px;background:var(--card);margin:.5rem 0;padding:.3rem .8rem}
+.opt{padding:.5rem 0;border-bottom:1px solid var(--bd)}
+.opt:last-child{border-bottom:0}
+.opt .row{display:flex;gap:.5rem;align-items:baseline}
+.opt .row label{display:inline;margin:0;font-weight:400}
+.opt .flag{font-weight:700}
+.opt .desc{color:var(--hint);font-size:.9rem;margin-left:1.6rem}
+.opt.danger .flag{color:var(--warnbd)}
+.opt .ins{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.4rem;margin:.4rem 0 .2rem 1.6rem}
+.opt .ins label{font-size:.85rem;font-weight:400;margin:0 0 .1rem;color:var(--hint)}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;min-height:1.5rem}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444;font-weight:600}
+.warnbox{background:var(--warnbg);border:2px solid var(--warnbd);color:var(--warnfg);border-radius:8px;padding:.5rem .9rem;margin:.6rem 0}
+.warnbox p{margin:.3rem 0}
+.notes p{margin:.2rem 0}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>File Copy and Search Command Builder</h1>
+<p class="hint">Pick a tool, fill in the paths, tick the options you want, then copy the command from the bottom. Runs only in your browser; nothing is executed. Dry-run is on by default for robocopy and rsync.</p>
+
+<div class="tabs" role="tablist" id="tabs"></div>
+<div id="panel"></div>
+
+<div id="warns"></div>
+<p class="err" id="errs"></p>
+<label>Generated command</label>
+<pre id="out"></pre>
+<button id="copy" type="button">Copy command</button>
+<div class="notes hint" id="notes"></div>
+
+<script>
+//<LOGIC>
+/* ---------- quoting helpers ---------- */
+const one=s=>String(s==null?'':s).replace(/[\r\n]+/g,' ').trim();
+const lines=s=>String(s==null?'':s).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+// bash/sh: wrap in single quotes; an embedded ' becomes '\''
+const sq=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";
+// stop a leading "-" being read as an option
+const safeArg=p=>/^-/.test(p)?'./'+p:p;
+// Windows: wrap in double quotes. Double quotes cannot appear in Windows paths.
+// A trailing backslash would escape the closing quote, so strip it (or double it for a drive root).
+function wq(s,r){
+  s=String(s);
+  if(s.indexOf('"')>=0){r.err.push('Windows paths and patterns cannot contain a double quote (").');s=s.replace(/"/g,'');}
+  if(/^[A-Za-z]:\\+$/.test(s))s=s.replace(/\\+$/,'')+'\\\\';
+  else s=s.replace(/\\+$/,'');
+  if(/[$`%]/.test(s)&&!r._shellWarn){r._shellWarn=1;r.warn.push('A path or pattern contains $, ` or %. In PowerShell $ and ` are special inside double quotes, and in cmd %NAME% is expanded. Check the command before running it.');}
+  return '"'+s+'"';
+}
+function int(r,v,label,min,max){
+  const t=one(v);
+  if(!/^\d+$/.test(t)){r.err.push(label+' must be a whole number.');return null}
+  const n=parseInt(t,10);
+  if(n<min||n>max){r.err.push(label+' must be between '+min+' and '+max+'.');return null}
+  return n;
+}
+// bash path: a leading ~ or ~/ must stay OUTSIDE the quotes or the shell will not expand it, so it is written as "$HOME"
+function bp(s,r){
+  s=String(s);
+  if(s==='~'||s.slice(0,2)==='~/'){
+    if(r&&!r._tilde){r._tilde=1;r.note.push('A leading ~ is written as "$HOME" (outside the quotes) so the shell expands it.');}
+    const rest=s.slice(2);
+    return s==='~'?'"$HOME"':'"$HOME"/'+(rest?sq(rest):'');
+  }
+  if(r&&/^~[^\/]/.test(s)&&!r._tildeU){r._tildeU=1;r.note.push('~name (another user\'s home) is not expanded inside quotes. Type the absolute path, for example /home/name/...');}
+  return sq(safeArg(s));
+}
+// is path b inside (or equal to the inside of) path a? sep is the path separator
+function isInside(a,b,sep,ci){
+  const n=x=>{x=String(x);if(ci)x=x.toLowerCase();return x.replace(sep==='\\'?/\\+$/:/\/+$/,'')};
+  const A=n(a),B=n(b);
+  return B.length>A.length&&B.indexOf(A+sep)===0;
+}
+const newR=()=>({parts:[],warn:[],err:[],note:[],blocked:false});
+const done=r=>({cmd:r.parts.join(' '),warn:r.warn,err:r.err,note:r.note,blocked:r.blocked});
+
+/* ---------- tool definitions (drive both the UI and the tests) ---------- */
+const CFG={
+robocopy:{label:'robocopy',sub:'Windows copy / mirror',
+ fields:[
+  {id:'src',label:'Source folder',type:'text',def:'C:\\Users\\Me\\Documents'},
+  {id:'dst',label:'Destination folder',type:'text',def:'D:\\Backup\\Documents'},
+  {id:'files',label:'Only these files (optional, one pattern per line)',type:'lines',def:'',ph:'*.docx'}],
+ opts:[
+  {id:'E',flag:'/E',desc:'Copy all subfolders, including empty ones.',def:true},
+  {id:'MIR',flag:'/MIR',desc:'Mirror: make the destination an exact copy of the source. WARNING: files that exist only in the destination are DELETED. Includes /E, so /E is dropped when this is ticked.',warn:true},
+  {id:'Z',flag:'/Z',desc:'Restartable mode: a copy interrupted by a network drop can resume (slower).'},
+  {id:'R',flag:'/R:n',desc:'Retry a failed file n times. The robocopy default is 1,000,000 retries, so set a small number.',def:true,inputs:[{id:'Rn',label:'Retries',type:'number',def:'3'}]},
+  {id:'W',flag:'/W:n',desc:'Wait n seconds between retries (default is 30).',def:true,inputs:[{id:'Wn',label:'Seconds',type:'number',def:'5'}]},
+  {id:'XD',flag:'/XD',desc:'Exclude these directories (names or full paths).',inputs:[{id:'XDl',label:'One folder per line',type:'lines',def:'node_modules\n.git'}]},
+  {id:'XF',flag:'/XF',desc:'Exclude files matching these names or wildcards.',inputs:[{id:'XFl',label:'One pattern per line',type:'lines',def:'*.tmp\n*.bak'}]},
+  {id:'MT',flag:'/MT:n',desc:'Multithreaded copy with n threads (1-128). Faster for many small files.',inputs:[{id:'MTn',label:'Threads',type:'number',def:'8'}]},
+  {id:'LOG',flag:'/LOG:file',desc:'Write the output to a log file (overwrites an existing log of that name).',inputs:[{id:'LOGf',label:'Log file',type:'text',def:'C:\\Temp\\robocopy.log'}]},
+  {id:'L',flag:'/L',desc:'List only (dry run): shows what would be copied or deleted, changes nothing. Untick to run for real.',def:true}],
+ extra:[
+  {id:'confirmMir',label:'I understand /MIR deletes files in the destination. Required before the command is produced without /L (dry run).',type:'checkbox',def:false,gateOn:{id:'MIR'}}],
+ help:'Exit codes 0-7 mean success (bit values: 1 = files copied, 2 = extra files in destination, 4 = mismatches); 8 or higher means at least one failure. Works in cmd and PowerShell.'},
+rsync:{label:'rsync',sub:'Linux/macOS sync, local or over SSH',
+ fields:[
+  {id:'src',label:'Source',type:'text',def:'/home/me/docs/',ph:'/path/ or user@host:/path/'},
+  {id:'dst',label:'Destination',type:'text',def:'/mnt/backup/docs/',ph:'/path/ or user@host:/path/'}],
+ opts:[
+  {id:'a',flag:'-a',desc:'Archive mode: recurse and keep permissions, times, symlinks, owner and group.',def:true},
+  {id:'v',flag:'-v',desc:'Verbose: list each file as it is processed.',def:true},
+  {id:'z',flag:'-z',desc:'Compress data during transfer (helps on slow links, wastes CPU on fast ones).'},
+  {id:'progress',flag:'--progress',desc:'Show progress for each file.'},
+  {id:'delete',flag:'--delete',desc:'WARNING: delete files in the destination that do not exist in the source.',warn:true},
+  {id:'exclude',flag:'--exclude',desc:'Skip files or folders matching these patterns.',inputs:[{id:'excl',label:'One pattern per line',type:'lines',def:'*.tmp\n.git/'}]},
+  {id:'dry',flag:'--dry-run',desc:'Show what would happen without changing anything. Untick to run for real.',def:true},
+  {id:'ssh',flag:'-e ssh',desc:'Use SSH as the transport (needed when source or destination is user@host:/path).',inputs:[{id:'sshcmd',label:'Remote shell command',type:'text',def:'ssh',ph:'ssh -p 2222'}]},
+  {id:'partial',flag:'--partial',desc:'Keep partly transferred files so an interrupted transfer can resume.'}],
+ extra:[
+  {id:'confirmDel',label:'I understand --delete removes files from the destination. Required before the command is produced without --dry-run.',type:'checkbox',def:false,gateOn:{id:'delete'}}],
+ help:'A trailing slash on the source copies the folder\'s contents; without it, the folder itself is created inside the destination.'},
+find:{label:'find',sub:'Linux/macOS file search',
+ fields:[
+  {id:'path',label:'Search path',type:'text',def:'.',ph:'/var/log'}],
+ opts:[
+  {id:'maxdepth',flag:'-maxdepth n',desc:'Only look n levels deep (1 = just the search path itself).',inputs:[{id:'depth',label:'Levels',type:'number',def:'2'}]},
+  {id:'name',flag:'-name / -iname',desc:'Match the file name against a wildcard pattern (-iname ignores upper/lower case).',def:true,inputs:[{id:'nameType',label:'Match',type:'select',def:'-name',options:[['-name','-name (case sensitive)'],['-iname','-iname (ignore case)']]},{id:'namePat',label:'Pattern',type:'text',def:'*.log',ph:'*.log'}]},
+  {id:'type',flag:'-type',desc:'Match only one kind of item: file, directory or symlink.',def:true,inputs:[{id:'typeVal',label:'Type',type:'select',def:'f',options:[['f','f - regular files'],['d','d - directories'],['l','l - symbolic links']]}]},
+  {id:'size',flag:'-size',desc:'Match by size. Larger than / smaller than / exactly (sizes round up to the unit).',inputs:[{id:'sizeOp',label:'Compare',type:'select',def:'+',options:[['+','larger than'],['-','smaller than'],['','exactly']]},{id:'sizeNum',label:'Number',type:'number',def:'100'},{id:'sizeUnit',label:'Unit',type:'select',def:'M',options:[['c','bytes'],['k','KiB'],['M','MiB'],['G','GiB']]}]},
+  {id:'mtime',flag:'-mtime',desc:'Match by last modified time in whole days.',inputs:[{id:'mtOp',label:'Modified',type:'select',def:'+',options:[['+','more than N days ago'],['-','less than N days ago'],['','exactly N days ago']]},{id:'mtDays',label:'Days',type:'number',def:'7'}]}],
+ extra:[
+  {id:'action',label:'What to do with matches',type:'select',def:'print',options:[
+   ['print','-print : list matches (default, safe)'],
+   ['print0','-print0 : list matches separated by NUL (for xargs -0)'],
+   ['ls','-ls : list matches with size, owner and date'],
+   ['exec1','-exec COMMAND {} \\; : run a command once per match'],
+   ['exec2','-exec COMMAND {} + : run a command on many matches at a time'],
+   ['delete','-delete : DELETE every match (dangerous)']]},
+  {id:'execCmd',label:'COMMAND for -exec (inserted exactly as typed, not quoted)',type:'text',def:'ls -l',ph:'grep -l TODO'},
+  {id:'confirmDelete',label:'I understand -delete permanently removes the matches. Run the same command with -print first.',type:'checkbox',def:false,gateOn:{id:'action',val:'delete'}}],
+ help:'Tests are combined with AND. -maxdepth is placed first because GNU find warns if it comes later. -delete is only produced when the confirmation box is ticked.'},
+tar:{label:'tar',sub:'Linux/macOS archives',
+ fields:[
+  {id:'mode',label:'Operation',type:'select',def:'c',options:[['c','Create an archive'],['x','Extract an archive'],['t','List the contents of an archive']]},
+  {id:'archive',label:'Archive file',type:'text',def:'backup.tar.gz',ph:'backup.tar.gz'},
+  {id:'sources',label:'Files and folders to add (create only, one per line)',type:'lines',def:'project',ph:'project'},
+  {id:'members',label:'Only these members (extract or list, optional, one per line)',type:'lines',def:''}],
+ opts:[
+  {id:'comp',flag:'-z / -j / -J',desc:'Compression: gzip (-z), bzip2 (-j) or xz (-J). Must match the archive when extracting.',def:true,inputs:[{id:'compType',label:'Compression',type:'select',def:'z',options:[['z','gzip (-z, .tar.gz)'],['j','bzip2 (-j, .tar.bz2)'],['J','xz (-J, .tar.xz)']]}]},
+  {id:'v',flag:'-v',desc:'Verbose: print each file as it is processed.',def:true},
+  {id:'p',flag:'-p',desc:'Preserve permissions when extracting.'},
+  {id:'exclude',flag:'--exclude',desc:'Skip files matching these patterns.',inputs:[{id:'excl',label:'One pattern per line',type:'lines',def:'*.log\nnode_modules'}]},
+  {id:'C',flag:'-C dir',desc:'Change to this directory first. Create: sources are read from it. Extract: files are written into it (it must already exist).',inputs:[{id:'dir',label:'Directory',type:'text',def:'/tmp',ph:'/var/www'}]}],
+ help:'Tip: list an archive (the third operation) before you extract one you did not make.'},
+grep:{label:'grep',sub:'Linux/macOS text search',
+ fields:[
+  {id:'pattern',label:'Search pattern',type:'text',def:'error',ph:'error'},
+  {id:'paths',label:'Files or folders to search (one per line; with -r an empty box means the current folder)',type:'lines',def:'/var/log'}],
+ opts:[
+  {id:'r',flag:'-r',desc:'Recurse into folders.',def:true},
+  {id:'i',flag:'-i',desc:'Ignore upper/lower case.',def:true},
+  {id:'n',flag:'-n',desc:'Show the line number of each match.',def:true},
+  {id:'v',flag:'-v',desc:'Invert: show lines that do NOT match.'},
+  {id:'E',flag:'-E',desc:'Treat the pattern as an extended regular expression (a|b, +, ?, {n}).'},
+  {id:'F',flag:'-F',desc:'Treat the pattern as plain text, not a regex. Overrides -E if both are ticked.'},
+  {id:'l',flag:'-l',desc:'Only print the names of files that contain a match.'},
+  {id:'c',flag:'-c',desc:'Only print a count of matching lines per file. Ignored if -l is also ticked.'},
+  {id:'include',flag:'--include',desc:'Only search files whose names match these patterns (useful with -r).',inputs:[{id:'incl',label:'One pattern per line',type:'lines',def:'*.log'}]},
+  {id:'after',flag:'-A n',desc:'Also show n lines after each match.',inputs:[{id:'An',label:'Lines',type:'number',def:'2'}]},
+  {id:'before',flag:'-B n',desc:'Also show n lines before each match.',inputs:[{id:'Bn',label:'Lines',type:'number',def:'2'}]},
+  {id:'ctx',flag:'-C n',desc:'Also show n lines before and after each match.',inputs:[{id:'Cn',label:'Lines',type:'number',def:'2'}]}],
+ help:'The pattern is passed with -e so a pattern starting with "-" is handled safely.'}
+};
+
+/* ---------- command builders ---------- */
+const BUILD={};
+
+BUILD.robocopy=function(v){
+  const r=newR(),p=r.parts;
+  const src=one(v.src),dst=one(v.dst);
+  if(!src)r.err.push('Enter a source folder.');
+  if(!dst)r.err.push('Enter a destination folder.');
+  if(src&&dst&&src.replace(/\\+$/,'').toLowerCase()===dst.replace(/\\+$/,'').toLowerCase())r.err.push('Source and destination are the same folder.');
+  if(src&&dst&&isInside(src,dst,'\\',true))r.warn.push('The destination ('+dst+') is inside the source ('+src+'). The copy can keep re-copying its own output, and with /E or /MIR it can recurse. Pick a destination outside the source.');
+  p.push('robocopy',wq(src||'SOURCE',r),wq(dst||'DEST',r));
+  lines(v.files).forEach(f=>p.push(wq(f,r)));
+  if(v.MIR){
+    p.push('/MIR');
+    if(v.E)r.note.push('/E left out because /MIR already includes it.');
+    r.warn.push('/MIR deletes files in the destination ('+(one(v.dst)||'DEST')+') that are not in the source. Check both paths carefully.'+(v.L?' /L (dry run) is ON, so nothing is deleted yet; this is a preview.':' /L (dry run) is OFF: this will really delete files.'));
+  } else if(v.E)p.push('/E');
+  if(v.Z)p.push('/Z');
+  if(v.R){const n=int(r,v.Rn,'Retries (/R)',0,1000000);if(n!==null)p.push('/R:'+n);}
+  if(v.W){const n=int(r,v.Wn,'Wait seconds (/W)',0,1000000);if(n!==null)p.push('/W:'+n);}
+  if(v.XD){const l=lines(v.XDl);if(!l.length)r.err.push('Add at least one folder to exclude (/XD) or untick it.');else{p.push('/XD');l.forEach(x=>p.push(wq(x,r)));}}
+  if(v.XF){const l=lines(v.XFl);if(!l.length)r.err.push('Add at least one file pattern to exclude (/XF) or untick it.');else{p.push('/XF');l.forEach(x=>p.push(wq(x,r)));}}
+  if(v.MT){const n=int(r,v.MTn,'Threads (/MT)',1,128);if(n!==null)p.push('/MT:'+n);}
+  if(v.LOG){const f=one(v.LOGf);if(!f)r.err.push('Enter a log file name (/LOG) or untick it.');else p.push('/LOG:'+wq(f,r));}
+  const mirGate=!!v.MIR&&!v.L&&!v.confirmMir;
+  if(mirGate){r.blocked=true;r.err.push('/MIR without /L deletes files, and it is not confirmed. Tick the confirmation box to produce the real command; the preview below stays a /L dry run.');}
+  if(v.L||mirGate)p.push('/L');
+  else if(!v.MIR)r.note.push('/L (dry run) is off: this will copy files for real. robocopy never deletes without /MIR or /PURGE.');
+  return done(r);
+};
+
+BUILD.rsync=function(v){
+  const r=newR(),p=r.parts;p.push('rsync');
+  const src=one(v.src),dst=one(v.dst);
+  if(!src)r.err.push('Enter a source.');
+  if(!dst)r.err.push('Enter a destination.');
+  if(src&&dst&&src===dst)r.err.push('Source and destination are the same.');
+  if(src&&dst&&isInside(src,dst,'/',false))r.warn.push('The destination ('+dst+') is inside the source ('+src+'). rsync can copy its own output, and --delete can behave unexpectedly. Pick a destination outside the source.');
+  let sh='';['a','v','z'].forEach(k=>{if(v[k])sh+=k});
+  if(sh)p.push('-'+sh);
+  if(v.progress)p.push('--progress');
+  if(v.partial)p.push('--partial');
+  if(v.delete){
+    p.push('--delete');
+    r.warn.push('--delete removes files from the destination ('+(dst||'DEST')+') that are not in the source.'+(v.dry?' --dry-run is ON, so this is a preview only.':' --dry-run is OFF: this will really delete files. Run it with --dry-run first.'));
+  }
+  if(v.exclude){const l=lines(v.excl);if(!l.length)r.err.push('Add at least one exclude pattern or untick --exclude.');l.forEach(x=>p.push('--exclude='+sq(x)));}
+  if(v.ssh){const c=one(v.sshcmd)||'ssh';p.push('-e',c==='ssh'?'ssh':sq(c));
+    if(src.indexOf(':')<0&&dst.indexOf(':')<0)r.note.push('-e ssh only matters when the source or destination is remote (user@host:/path).');}
+  else if(/^[^\/\s]+@[^:\s]+:|^[\w.-]+:[\/~]/.test(src)||/^[^\/\s]+@[^:\s]+:|^[\w.-]+:[\/~]/.test(dst))r.note.push('Source or destination looks remote. rsync uses SSH by default on modern versions; tick -e ssh to set it explicitly.');
+  const delGate=!!v.delete&&!v.dry&&!v.confirmDel;
+  if(delGate){r.blocked=true;r.err.push('--delete without --dry-run removes files, and it is not confirmed. Tick the confirmation box to produce the real command; the preview below stays a --dry-run.');}
+  if(v.dry||delGate)p.push('--dry-run');
+  else r.note.push('--dry-run is off: this will copy files for real.');
+  p.push(bp(src||'SOURCE',r),bp(dst||'DEST',r));
+  r.note.push('Trailing slash: "/a/b/" copies the contents of b; "/a/b" copies the folder b itself.');
+  return done(r);
+};
+
+BUILD.find=function(v){
+  const r=newR(),p=r.parts;p.push('find');
+  let path=one(v.path);
+  if(!path)r.err.push('Enter a search path.');
+  path=path||'.';
+  if(/^[!(]/.test(path))path='./'+path;
+  p.push(bp(path,r));
+  let tests=0;
+  if(v.maxdepth){const n=int(r,v.depth,'Levels (-maxdepth)',0,10000);if(n!==null)p.push('-maxdepth',String(n));}
+  if(v.type){const t=one(v.typeVal);if(['f','d','l'].indexOf(t)<0)r.err.push('Pick a type.');else{p.push('-type',t);tests++;}}
+  if(v.name){const t=one(v.namePat);const k=v.nameType==='-iname'?'-iname':'-name';if(!t)r.err.push('Enter a name pattern or untick '+k+'.');else{p.push(k,sq(t));tests++;}}
+  if(v.size){const n=int(r,v.sizeNum,'Size number',0,1e12);const op=['+','-',''].indexOf(v.sizeOp)>=0?v.sizeOp:'+';const u=['c','k','M','G'].indexOf(v.sizeUnit)>=0?v.sizeUnit:'M';if(n!==null){p.push('-size',op+n+u);tests++;}}
+  if(v.mtime){const n=int(r,v.mtDays,'Days (-mtime)',0,100000);const op=['+','-',''].indexOf(v.mtOp)>=0?v.mtOp:'+';if(n!==null){p.push('-mtime',op+n);tests++;}}
+  const act=v.action||'print';
+  const cmd=one(v.execCmd);
+  if(act==='print')p.push('-print');
+  else if(act==='print0')p.push('-print0');
+  else if(act==='ls')p.push('-ls');
+  else if(act==='exec1'||act==='exec2'){
+    if(!cmd){r.err.push('Enter a command for -exec.');}
+    // the page adds {} and the terminator itself: strip a trailing {} (and ; \; +) the user typed so it is not doubled
+    let c2=cmd,had=false;
+    const m=c2.match(/(^|\s)\{\}\s*(\\?;|\+)?\s*$/);
+    if(m){c2=c2.slice(0,m.index).trim();had=true;r.note.push('The trailing {} (and ; or +) you typed was removed because the page adds it for you.');}
+    if(!m){const t=c2.match(/(^|\s)\\?;\s*$/);if(t){c2=c2.slice(0,t.index).trim();r.note.push('The trailing ; you typed was removed because the page adds the terminator for you.');}}
+    if(cmd&&!c2)r.err.push('Enter a command for -exec.');
+    const mid=c2.indexOf('{}')>=0;
+    if(mid&&act==='exec2')r.err.push('With -exec ... + the {} must be the last argument, so it cannot be inside the command. Remove the {} from the middle, or choose the \\; form.');
+    if(mid&&act==='exec1'){r.note.push('Your command already contains {}, so none is added at the end.');}
+    if(/(^|[\s;&|'"(])(sh|bash|dash|zsh)\s+(-\w*\s+)*-c\b/.test(c2)&&/\{\}/.test(c2))r.warn.push('{} inside sh -c \'...\' is unsafe: a file name with a quote, space or ; is run as shell code. Pass it as an argument instead, e.g. sh -c \'rm -- "$1"\' _ (the page adds {} after it).');
+    p.push('-exec',c2||'COMMAND');
+    if(!mid)p.push('{}');
+    p.push(act==='exec1'?'\\;':'+');
+    r.note.push('-exec runs the command exactly as typed (it is not quoted for you). It runs '+(act==='exec1'?'once for each match.':'on batches of matches.'));
+    if(/(^|[\s;&|'"(])(rm|rmdir|mv|shred|unlink|truncate|dd|chmod|chown)(\s|$)|-delete/.test(cmd))r.warn.push('The -exec command ('+cmd+') can change or remove files. Run the search with -print first.');
+  }
+  else if(act==='delete'){
+    r.warn.push('-delete PERMANENTLY removes every match (there is no trash or undo). Run the same command with -print first and read the list.');
+    if(!tests)r.warn.push('No filters are ticked, so -delete would remove EVERYTHING under the search path.');
+    if(v.confirmDelete)p.push('-delete');
+    else{p.push('-print');r.blocked=true;r.err.push('-delete is selected but not confirmed. Tick the confirmation box to produce it; the preview below uses -print instead.');}
+  }
+  return done(r);
+};
+
+BUILD.tar=function(v){
+  const r=newR(),p=r.parts;p.push('tar');
+  const mode=['c','x','t'].indexOf(v.mode)>=0?v.mode:'c';
+  const arch=one(v.archive);
+  if(!arch)r.err.push('Enter an archive file name.');
+  let fl=mode;
+  if(v.comp&&['z','j','J'].indexOf(v.compType)>=0)fl+=v.compType;
+  if(v.v)fl+='v';
+  if(v.p&&mode==='x')fl+='p';
+  fl+='f';
+  p.push('-'+fl,bp(arch||'ARCHIVE',r));
+  if(arch){
+    const mm=arch.toLowerCase().match(/\.(tar\.gz|tgz|tar\.bz2|tbz2?|tar\.xz|txz)$/);
+    const nameType=mm?({'tar.gz':'z','tgz':'z','tar.bz2':'j','tbz':'j','tbz2':'j','tar.xz':'J','txz':'J'})[mm[1]]:(/\.tar$/i.test(arch)?'':null);
+    const cname={z:'gzip (-z)',j:'bzip2 (-j)',J:'xz (-J)'};
+    if(!v.comp){
+      if(mm)r.warn.push('The name "'+arch+'" says '+cname[nameType]+' compressed, but compression is OFF'+(mode==='c'?', so the archive will NOT be compressed. Rename it to .tar or tick compression.':'. Plain tar may fail to read a compressed archive on some systems; tick the matching compression.'));
+    } else if(nameType===''){
+      r.warn.push('The name "'+arch+'" ends in .tar but compression ('+cname[v.compType]+') is ON. Rename it (for example .tar.gz) or untick compression.');
+    } else if(nameType&&nameType!==v.compType){
+      r.warn.push('The name "'+arch+'" says '+cname[nameType]+' but '+cname[v.compType]+' is selected. They should match.');
+    }
+  }
+  if(v.exclude){const l=lines(v.excl);if(!l.length)r.err.push('Add at least one exclude pattern or untick --exclude.');l.forEach(x=>p.push('--exclude='+sq(x)));}
+  if(v.C){const d=one(v.dir);if(!d)r.err.push('Enter a directory for -C or untick it.');else p.push('-C',bp(d,r));}
+  if(mode==='c'){
+    const l=lines(v.sources);
+    if(!l.length)r.err.push('Add at least one file or folder to archive.');
+    l.forEach(x=>p.push(bp(x,r)));
+    r.warn.push('Creating "'+(arch||'ARCHIVE')+'" overwrites that file if it already exists.');
+    if(v.C)r.note.push('With -C, source names are relative to that directory, and the archive path is relative to where you run the command.');
+  } else {
+    lines(v.members).forEach(x=>p.push(sq(safeArg(x))));
+    if(mode==='x'){
+      r.warn.push('Extracting overwrites existing files that have the same names. List the archive first if you do not trust it.');
+      if(v.C)r.note.push('The -C directory must already exist.');
+    }
+  }
+  return done(r);
+};
+
+BUILD.grep=function(v){
+  const r=newR(),p=r.parts;p.push('grep');
+  const pat=one(v.pattern);
+  if(!pat)r.err.push('Enter a search pattern.');
+  let sh='';
+  ['r','i','n','v'].forEach(k=>{if(v[k])sh+=k});
+  if(v.F){sh+='F';if(v.E)r.note.push('-E ignored because -F (plain text) is also ticked.');}
+  else if(v.E)sh+='E';
+  if(v.l){sh+='l';if(v.c)r.note.push('-c ignored because -l is also ticked.');}
+  else if(v.c)sh+='c';
+  if(sh)p.push('-'+sh);
+  if(v.include){const l=lines(v.incl);if(!l.length)r.err.push('Add at least one --include pattern or untick it.');l.forEach(x=>p.push('--include='+sq(x)));}
+  [['after','An','-A'],['before','Bn','-B'],['ctx','Cn','-C']].forEach(([k,id,f])=>{
+    if(v[k]){const n=int(r,v[id],'Lines ('+f+')',0,100000);if(n!==null){p.push(f,String(n));if(v.l||v.c)r.note.push(f+' has no effect with -l or -c.');}}});
+  p.push('-e',sq(pat||'PATTERN'));
+  let paths=lines(v.paths);
+  if(!paths.length){
+    if(v.r)paths=['.'];
+    else r.err.push('Enter a file to search (without -r, grep would wait for input from the keyboard).');
+  }
+  paths.forEach(x=>p.push(bp(x,r)));
+  if(v.r&&v.l&&v.c)r.note.push('Only -l is used.');
+  return done(r);
+};
+
+// default values for every input of a tool (used by the UI and the tests)
+function defaults(tool){
+  const c=CFG[tool],v={};
+  (c.fields||[]).concat(c.extra||[]).forEach(f=>v[f.id]=f.def);
+  c.opts.forEach(o=>{v[o.id]=!!o.def;(o.inputs||[]).forEach(i=>v[i.id]=i.def);});
+  return v;
+}
+//</LOGIC>
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+let current='robocopy';
+const mk=(t,props,text)=>{const e=document.createElement(t);if(props)Object.assign(e,props);if(text!=null)e.textContent=text;return e};
+
+function inputEl(tool,f){
+  const id=tool+'_'+f.id;
+  let e;
+  if(f.type==='select'){e=mk('select');f.options.forEach(([val,lab])=>e.appendChild(mk('option',{value:val},lab)));e.value=f.def;}
+  else if(f.type==='lines'){e=mk('textarea',{rows:2});e.value=f.def||'';}
+  else if(f.type==='number'){e=mk('input',{type:'number',min:0});e.value=f.def;}
+  else if(f.type==='checkbox'){e=mk('input',{type:'checkbox'});e.checked=!!f.def;}
+  else{e=mk('input',{type:'text'});e.value=f.def||'';e.spellcheck=false;}
+  if(f.ph)e.placeholder=f.ph;
+  e.id=id;e.dataset.id=f.id;
+  e.addEventListener('input',update);e.addEventListener('change',update);
+  return e;
+}
+function fieldBlock(tool,f,small){
+  const d=mk('div');
+  if(f.type==='checkbox'){
+    const row=mk('div',{className:'opt danger'});const r=mk('div',{className:'row'});
+    const e=inputEl(tool,f);r.appendChild(e);r.appendChild(mk('label',{htmlFor:e.id},f.label));row.appendChild(r);return row;
+  }
+  const e=inputEl(tool,f);
+  d.appendChild(mk('label',{htmlFor:e.id},f.label));d.appendChild(e);return d;
+}
+function renderPanel(tool){
+  const c=CFG[tool],panel=$('panel');panel.textContent='';
+  panel.appendChild(mk('p',{className:'hint'},c.sub+'. '+c.help));
+  c.fields.forEach(f=>panel.appendChild(fieldBlock(tool,f)));
+  panel.appendChild(mk('label',null,'Options'));
+  const box=mk('div',{className:'opts'});
+  c.opts.forEach(o=>{
+    const d=mk('div',{className:'opt'+(o.warn?' danger':'')}),row=mk('div',{className:'row'});
+    const cb=mk('input',{type:'checkbox',id:tool+'_'+o.id});cb.dataset.id=o.id;cb.checked=!!o.def;
+    cb.addEventListener('change',update);
+    row.appendChild(cb);
+    const lab=mk('label',{htmlFor:cb.id});lab.appendChild(mk('code',{className:'flag'},o.flag));
+    row.appendChild(lab);d.appendChild(row);
+    d.appendChild(mk('div',{className:'desc'},o.desc));
+    if(o.inputs){const ins=mk('div',{className:'ins'});o.inputs.forEach(i=>ins.appendChild(fieldBlock(tool,i)));d.appendChild(ins);}
+    box.appendChild(d);
+  });
+  panel.appendChild(box);
+  (c.extra||[]).forEach(f=>panel.appendChild(fieldBlock(tool,f)));
+}
+function readVals(){
+  const v={};
+  $('panel').querySelectorAll('[data-id]').forEach(e=>{v[e.dataset.id]=e.type==='checkbox'?e.checked:e.value});
+  return v;
+}
+function syncConfirms(){
+  // a confirm box is only valid while the thing it confirms is selected; clear it as soon as that changes
+  const c=CFG[current];
+  (c.extra||[]).forEach(f=>{
+    if(f.type!=='checkbox'||!f.gateOn)return;
+    const g=document.getElementById(current+'_'+f.gateOn.id),me=document.getElementById(current+'_'+f.id);
+    if(!g||!me)return;
+    const active=f.gateOn.val!==undefined?g.value===f.gateOn.val:!!g.checked;
+    if(!active)me.checked=false;
+  });
+}
+function update(){
+  syncConfirms();
+  const res=BUILD[current](readVals());
+  const w=$('warns');w.textContent='';
+  if(res.warn.length){const b=mk('div',{className:'warnbox',role:'alert'});res.warn.forEach(t=>b.appendChild(mk('p',null,'\u26A0 '+t)));w.appendChild(b);}
+  $('errs').textContent=res.err.join(' ');
+  $('out').textContent=res.cmd;
+  $('copy').disabled=res.err.length>0;
+  $('out').style.opacity=res.blocked?'.45':'';
+  const n=$('notes');n.textContent='';res.note.forEach(t=>n.appendChild(mk('p',null,t)));
+}
+function show(tool){
+  current=tool;
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tool===tool?'true':'false'));
+  renderPanel(tool);update();
+}
+Object.keys(CFG).forEach(k=>{
+  const b=mk('button',{type:'button',role:'tab'},CFG[k].label);b.dataset.tool=k;b.onclick=()=>show(k);$('tabs').appendChild(b);
+});
+function copyText(t,b){
+  const ok=()=>{const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)};
+  const fb=()=>{const a=mk('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');ok()}catch(e){}document.body.removeChild(a)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();
+}
+$('copy').onclick=e=>copyText($('out').textContent,e.target);
+
+/* ---------- dark mode: remembers the choice, defaults to the system setting ---------- */
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('fcsb-theme')}catch(e){}
+if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v,save){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';if(save)try{localStorage.setItem('fcsb-theme',v)}catch(e){}}
+set(t,false);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark',true)})();
+show('robocopy');
+</script></body></html>
