@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Permissions Calculator: chmod, ACL, icacls</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warn:#fff4d6;--warnfg:#6b4a00;--warnbd:#e0b34a;--errfg:#b42318}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warn:#3a2f10;--warnfg:#ffd479;--warnbd:#8a6a1f;--errfg:#ff7b72;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem;margin-right:7rem}
+h2{font-size:1.1rem;margin:1.2rem 0 .2rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+input.mono,pre{font-family:ui-monospace,Menlo,Consolas,monospace}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.chk{margin:.3rem 0}.chk input{width:auto}.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+table{border-collapse:collapse;margin:.4rem 0}th,td{padding:.3rem .8rem;border-bottom:1px solid var(--bd);text-align:center}
+td:first-child,th:first-child{text-align:left}td input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:.2rem 0}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button.tab{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+button.tab[aria-selected=true]{background:var(--btn);color:#fff;border-color:var(--btn)}
+button.sm{padding:.25rem .6rem}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:var(--errfg);font-size:.9rem;min-height:1.2em}
+.warn{background:var(--warn);color:var(--warnfg);border:1px solid var(--warnbd);border-radius:6px;padding:.4rem .7rem;margin:.4rem 0}
+.row{display:grid;grid-template-columns:110px 1fr auto auto auto auto;gap:.4rem;align-items:center;margin:.3rem 0}
+.row .chk{margin:0}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Permissions Calculator</h1>
+<p class="hint">Build Linux <code>chmod</code>, Linux ACL (<code>setfacl</code>/<code>getfacl</code>) and Windows <code>icacls</code> commands. Commands are only shown, never run. Everything happens in your browser.</p>
+
+<div role="tablist" id="tabs">
+<button class="tab" role="tab" id="tab-chmod" data-t="chmod" aria-selected="true" type="button">chmod</button>
+<button class="tab" role="tab" id="tab-acl" data-t="acl" aria-selected="false" type="button">Linux ACL</button>
+<button class="tab" role="tab" id="tab-icacls" data-t="icacls" aria-selected="false" type="button">Windows icacls</button>
+</div>
+
+<!-- ============ chmod ============ -->
+<section id="p-chmod">
+<label for="c_path">Path</label>
+<input id="c_path" class="mono" value="/var/www/html" autocomplete="off" spellcheck="false">
+<table aria-label="Permission bits">
+<tr><th></th><th>Read (r)</th><th>Write (w)</th><th>Execute (x)</th><th>Special</th></tr>
+<tr><td>Owner (u)</td><td><input type="checkbox" id="c_ur"></td><td><input type="checkbox" id="c_uw"></td><td><input type="checkbox" id="c_ux"></td><td><input type="checkbox" id="c_suid"> <label for="c_suid" style="display:inline;font-weight:400">setuid</label></td></tr>
+<tr><td>Group (g)</td><td><input type="checkbox" id="c_gr"></td><td><input type="checkbox" id="c_gw"></td><td><input type="checkbox" id="c_gx"></td><td><input type="checkbox" id="c_sgid"> <label for="c_sgid" style="display:inline;font-weight:400">setgid</label></td></tr>
+<tr><td>Other (o)</td><td><input type="checkbox" id="c_or"></td><td><input type="checkbox" id="c_ow"></td><td><input type="checkbox" id="c_ox"></td><td><input type="checkbox" id="c_sticky"> <label for="c_sticky" style="display:inline;font-weight:400">sticky</label></td></tr>
+</table>
+<div class="grid">
+<div><label for="c_oct">Octal mode (type to update the boxes)</label><input id="c_oct" class="mono" autocomplete="off" spellcheck="false" placeholder="0755"></div>
+<div><label for="c_sym">Symbolic mode (type to update the boxes)</label><input id="c_sym" class="mono" autocomplete="off" spellcheck="false" placeholder="u=rwx,g=rx,o=rx"></div>
+</div>
+<p class="err" id="c_err" role="alert"></p>
+<p class="hint">Typed symbolic modes are applied to a starting mode of 0000, so <code>u=rwx,go=rx</code>, <code>a+r,u+w</code> and <code>rwxr-xr-x</code> (ls style) all work. No umask is applied. <code>X</code> and copy-from (<code>u=g</code>) are not supported.</p>
+<div class="chk"><input type="checkbox" id="c_R"><label for="c_R">Recursive (-R)</label></div>
+<div id="c_warn"></div>
+<div id="c_out"></div>
+</section>
+
+<!-- ============ ACL ============ -->
+<section id="p-acl" hidden>
+<label for="a_path">Path</label>
+<input id="a_path" class="mono" value="/srv/share" autocomplete="off" spellcheck="false">
+<label for="a_mode">Action</label>
+<select id="a_mode">
+<option value="m">Add or modify entries (-m)</option>
+<option value="set">Replace the whole ACL (--set)</option>
+<option value="x">Remove entries (-x)</option>
+<option value="k">Remove the default ACL (-k)</option>
+<option value="b">Remove ALL ACL entries (-b)</option>
+</select>
+<div id="a_rowsBox">
+<h2>Entries</h2>
+<div id="a_rows"></div>
+<button type="button" class="sm" id="a_add">+ Add entry</button>
+<p class="hint">User or group with an empty name means the file owner or owning group. Other and mask take no name. Removal ignores the r/w/x boxes.</p>
+</div>
+<div class="chk"><input type="checkbox" id="a_d"><label for="a_d">Default ACL (-d): applies to new files created inside a directory</label></div>
+<div class="chk"><input type="checkbox" id="a_R"><label for="a_R">Recursive (-R)</label></div>
+<div class="chk"><input type="checkbox" id="a_n"><label for="a_n">Do not recalculate the mask (-n)</label></div>
+<p class="err" id="a_err" role="alert"></p>
+<div id="a_warn"></div>
+<div id="a_out"></div>
+</section>
+
+<!-- ============ icacls ============ -->
+<section id="p-icacls" hidden>
+<label for="i_path">Path</label>
+<input id="i_path" class="mono" value="C:\Shared Data" autocomplete="off" spellcheck="false">
+<div class="grid">
+<div><label for="i_act">Action</label>
+<select id="i_act">
+<option value="grant">Grant (/grant)</option>
+<option value="grantr">Grant, replacing existing rights (/grant:r)</option>
+<option value="deny">Deny (/deny)</option>
+<option value="remove">Remove all entries for principal (/remove)</option>
+<option value="removeg">Remove grants for principal (/remove:g)</option>
+<option value="removed">Remove denies for principal (/remove:d)</option>
+<option value="inh">Change inheritance (/inheritance)</option>
+<option value="reset">Reset to inherited defaults (/reset)</option>
+<option value="view">View only</option>
+</select></div>
+<div><label for="i_shell">Quote for</label>
+<select id="i_shell"><option value="cmd">Command Prompt (cmd.exe)</option><option value="ps">PowerShell</option></select></div>
+</div>
+<div id="i_pbox"><label for="i_who">Principal (user, group or SID)</label>
+<input id="i_who" class="mono" value="BUILTIN\Users" autocomplete="off" spellcheck="false"></div>
+<div id="i_rbox">
+<label for="i_simple">Rights</label>
+<select id="i_simple">
+<option value="F">F: Full control</option>
+<option value="M" selected>M: Modify</option>
+<option value="RX">RX: Read and execute</option>
+<option value="R">R: Read-only</option>
+<option value="W">W: Write-only</option>
+<option value="G">Granular rights (pick below)</option>
+</select>
+<div id="i_gran" hidden>
+<div class="grid" id="i_granlist"></div>
+</div>
+<h2>Inheritance flags</h2>
+<div class="chk"><input type="checkbox" id="i_OI" checked><label for="i_OI">(OI) Object inherit: files in this folder inherit</label></div>
+<div class="chk"><input type="checkbox" id="i_CI" checked><label for="i_CI">(CI) Container inherit: subfolders inherit</label></div>
+<div class="chk"><input type="checkbox" id="i_IO"><label for="i_IO">(IO) Inherit only: not applied to this folder itself</label></div>
+<div class="chk"><input type="checkbox" id="i_NP"><label for="i_NP">(NP) No propagate: inherit one level only</label></div>
+</div>
+<div id="i_ibox" hidden><label for="i_inh">Inheritance mode</label>
+<select id="i_inh"><option value="e">/inheritance:e  Enable inheritance</option><option value="d">/inheritance:d  Disable, copy inherited entries to explicit</option><option value="r">/inheritance:r  Disable, remove inherited entries</option></select></div>
+<div class="chk"><input type="checkbox" id="i_T"><label for="i_T">Recursive (/T): apply to all subfolders and files</label></div>
+<div class="chk"><input type="checkbox" id="i_C"><label for="i_C">Continue on errors (/C)</label></div>
+<p class="err" id="i_err" role="alert"></p>
+<div id="i_warn"></div>
+<div id="i_out"></div>
+</section>
+
+<p class="hint">Run changes on a test path first. The backup commands save current permissions so you can restore them.</p>
+
+<!-- ============ core (pure functions, no DOM) ============ -->
+<script id="core">
+var PERM = (function(){
+'use strict';
+var S_ISUID=2048,S_ISGID=1024,S_ISVTX=512;
+function pad4(m){return ('0000'+m.toString(8)).slice(-4)}
+// ---- octal ----
+function parseOctal(s){
+ s=String(s).trim();
+ if(s==='')return {ok:false,error:'Enter an octal mode such as 0755.'};
+ if(!/^[0-7]+$/.test(s))return {ok:false,error:'Octal modes use only digits 0-7.'};
+ if(s.length>4)return {ok:false,error:'Octal modes have at most 4 digits.'};
+ return {ok:true,mode:parseInt(s,8)};
+}
+// ---- mode -> symbolic ----
+function modeToSymbolic(m){
+ var cls=[['u',6,S_ISUID,'s'],['g',3,S_ISGID,'s'],['o',0,S_ISVTX,'t']],out=[];
+ cls.forEach(function(c){
+  var b=(m>>c[1])&7,p=(b&4?'r':'')+(b&2?'w':'')+(b&1?'x':'')+((m&c[2])?c[3]:'');
+  out.push(c[0]+'='+p);
+ });
+ return out.join(',');
+}
+// ls style rwxr-xr-x
+function modeToLs(m){
+ var s='';
+ [[6,S_ISUID,'s','S'],[3,S_ISGID,'s','S'],[0,S_ISVTX,'t','T']].forEach(function(c){
+  var b=(m>>c[0])&7;
+  s+=(b&4?'r':'-')+(b&2?'w':'-');
+  var x=b&1,sp=m&c[1];
+  s+=sp?(x?c[2]:c[3]):(x?'x':'-');
+ });
+ return s;
+}
+function lsToMode(s){
+ var t=String(s).trim();
+ if(t.length===10&&/^[-dlcbps]/.test(t))t=t.slice(1);
+ if(!/^[-rwxsStT]{9}$/.test(t))return null;
+ var m=0,i,ch;
+ var spec=[[0,'r',256],[1,'w',128],[2,'x',64],[3,'r',32],[4,'w',16],[5,'x',8],[6,'r',4],[7,'w',2],[8,'x',1]];
+ for(i=0;i<9;i++){
+  ch=t[i];var p=spec[i];
+  if(i%3===0){if(ch!=='-'&&ch!=='r')return null;if(ch==='r')m|=p[2];}
+  else if(i%3===1){if(ch!=='-'&&ch!=='w')return null;if(ch==='w')m|=p[2];}
+  else{
+   if(ch==='x'||ch==='s'||ch==='t'){m|=p[2];}
+   if(ch==='s'||ch==='S'){ if(i===2)m|=S_ISUID; else if(i===5)m|=S_ISGID; else return null; }
+   if(ch==='t'||ch==='T'){ if(i===8)m|=S_ISVTX; else return null; }
+   if(ch==='s'&&i===8)return null; if((ch==='t'||ch==='T')&&i!==8)return null;
+  }
+ }
+ return m;
+}
+// ---- symbolic -> mode (GNU semantics, starting at 0, umask ignored) ----
+function parseSymbolic(str){
+ str=String(str).trim();
+ if(str==='')return {ok:false,error:'Enter a symbolic mode such as u=rwx,g=rx,o=rx.'};
+ var ls=lsToMode(str);
+ if(ls!==null)return {ok:true,mode:ls};
+ var mode=0,clauses=str.split(','),ci;
+ for(ci=0;ci<clauses.length;ci++){
+  var c=clauses[ci];
+  var mm=/^([ugoa]*)((?:[-+=][rwxst]*)+)$/.exec(c);
+  if(!mm){
+   var bad=c===''?'an empty clause':'"'+c+'"';
+   if(/X/.test(c))return {ok:false,error:'The X permission is not supported here.'};
+   return {ok:false,error:'Not a valid symbolic mode: '+bad+'. Use who (u, g, o, a), an operator (+, - or =) and permissions (r, w, x, s, t).'};
+  }
+  var who=mm[1]||'a';
+  if(who.indexOf('a')>=0)who='ugo';
+  var uu=who.indexOf('u')>=0,gg=who.indexOf('g')>=0,oo=who.indexOf('o')>=0;
+  var wmask=(uu?0x1C0:0)|(gg?0x38:0)|(oo?0x7:0); // rwx bits of who
+  var ops=/([-+=])([rwxst]*)/g,om;
+  while((om=ops.exec(mm[2]))!==null){
+   var op=om[1],perms=om[2],val=0;
+   if(perms.indexOf('r')>=0)val|=wmask&0x124;
+   if(perms.indexOf('w')>=0)val|=wmask&0x92;
+   if(perms.indexOf('x')>=0)val|=wmask&0x49;
+   if(perms.indexOf('s')>=0)val|=(uu?S_ISUID:0)|(gg?S_ISGID:0);
+   if(perms.indexOf('t')>=0&&oo)val|=S_ISVTX;
+   if(op==='+')mode|=val;
+   else if(op==='-')mode&=~val;
+   else{
+    var clear=wmask|(uu?S_ISUID:0)|(gg?S_ISGID:0)|(oo?S_ISVTX:0);
+    mode=(mode&~clear)|val;
+   }
+  }
+ }
+ return {ok:true,mode:mode&4095};
+}
+// ---- quoting ----
+function shq(s){return "'"+String(s).replace(/'/g,"'\\''")+"'"}
+function shqIfNeeded(s){return /^[A-Za-z0-9_@%+=:,.\/-]+$/.test(s)?s:shq(s)}
+// Linux path for a command line: a leading ~ or ~/ becomes "$HOME" (the shell never expands a quoted ~),
+// a path of just - becomes ./- (stat, getfacl and setfacl treat a bare - as stdin). Returns {text,notes}.
+function lpath(p){
+ var notes=[];
+ if(p==='~')return {text:'"$HOME"',notes:notes};
+ if(p.slice(0,2)==='~/'){var rest=p.slice(2);return {text:'"$HOME"/'+(rest===''?'':shq(rest)),notes:notes};}
+ if(p==='-'){notes.push('A path of just - is written as ./- because stat, getfacl and setfacl read standard input for a bare -.');return {text:'./-',notes:notes};}
+ if(/^~[^\/]/.test(p))notes.push('~name (another user\'s home folder) is not expanded here and is quoted as a literal name. Type an absolute path such as /home/name/... instead.');
+ return {text:shq(p),notes:notes};
+}
+// U+201C, U+201D and U+201E (typographic double quotes) are quote characters to PowerShell, so they are backtick-escaped in PowerShell mode.
+function winPath(p,shell){
+ // returns {text} or {error}
+ if(/["\r\n\0<>|]/.test(p))return {error:'Windows paths cannot contain " < > | or line breaks.'};
+ if(/^[A-Za-z]:\\+$/.test(p))return {text:p.slice(0,2)+'\\'}; // drive root: no quotes needed, avoids the \" parsing trap
+ var q=p.replace(/\\+$/,'');
+ if(shell==='ps')q=q.replace(/[`$\u201C\u201D\u201E]/g,'`$&');
+ return {text:'"'+q+'"'};
+}
+function winArg(s,shell){ // quote a whole argument such as principal:rights
+ if(/["\r\n\0]/.test(s))return {error:'Double quotes and line breaks are not allowed.'};
+ if(shell==='ps')s=s.replace(/[`$\u201C\u201D\u201E]/g,'`$&');
+ return {text:'"'+s+'"'};
+}
+// ---- chmod ----
+function chmodCommands(o){
+ // o: {mode, path, recursive}
+ var path=(o.path===''||o.path==null)?'/path/to/target':o.path;
+ var lp=lpath(path),Q=lp.text;
+ var R=o.recursive?'-R ':'';
+ var w=[];
+ var m=o.mode&4095,oct=pad4(m),sym=modeToSymbolic(m);
+ if(o.recursive){
+  w.push('Recursive (-R) changes every file and folder under the path, and the same mode is applied to files and directories alike. Check the path twice.');
+  if(/^\/+$/.test(path)||/^\/(etc|usr|bin|sbin|lib|lib64|boot|var|home|root|sys|proc|dev)\/?$/.test(path))w.push('This is a system path. A recursive chmod here can break the system.');
+ }
+ if(m&S_ISUID)w.push('setuid makes an executable run as its owner. It is a security risk and is ignored on directories and shell scripts.');
+ if(m&S_ISGID)w.push('setgid on a directory makes new files inherit its group. On an executable it runs with the file\'s group.');
+ if(m&2)w.push('Other (everyone) can write: any user on the system can modify this.');
+ if(m&S_ISVTX&&!(m&2))w.push('Sticky bit: only the owner can delete or rename files in a directory.');
+ if(!(m&0x1C0))w.push('The owner has no permissions at all, which can lock the owner out (root is unaffected).');
+ var cmds=[
+  {label:'chmod, numeric',text:'chmod '+R+oct+' -- '+Q,note:'Directories: GNU chmod keeps a directory\'s existing setuid/setgid bits when you use a 3- or 4-digit mode (it only adds the ones you set). Use the exact form below to clear them too.'},
+  {label:'chmod, symbolic',text:'chmod '+R+sym+' -- '+Q,note:'On directories, = does not clear setuid/setgid either (add u-s,g-s to clear them).'},
+  {label:'chmod, numeric, exact on files and directories (GNU, 5 digits)',text:'chmod '+R+'0'+oct+' -- '+Q,note:'The leading extra 0 tells GNU chmod to set every bit exactly, including clearing setuid/setgid on directories.'},
+  {label:'Check the result',text:'stat -c '+shq('%a %A %U:%G %n')+' -- '+Q+'\nls -ld -- '+Q}
+ ];
+ return {cmds:cmds,warnings:w,notes:lp.notes,errors:[],oct:oct,sym:sym,ls:modeToLs(m)};
+}
+// ---- ACL ----
+var ACL_TYPE={user:'u',group:'g',other:'o',mask:'m'};
+function aclPerm(e){return (e.r?'r':'-')+(e.w?'w':'-')+(e.x?'x':'-')}
+function aclCommands(o){
+ // o: {path, mode:m|set|x|k|b, entries:[{type,name,r,w,x}], dflt, recursive, nomask}
+ var path=(o.path===''||o.path==null)?'/path/to/target':o.path;
+ var lp=lpath(path),Q=lp.text;
+ var w=[],errs=[],specs=[],i;
+ var mode=o.mode,needs=(mode==='m'||mode==='set'||mode==='x');
+ if(needs){
+  if(!o.entries||!o.entries.length)errs.push('Add at least one entry.');
+  (o.entries||[]).forEach(function(e,idx){
+   var n='Entry '+(idx+1)+': ';
+   if(!ACL_TYPE[e.type]){errs.push(n+'unknown type.');return}
+   var name=e.name==null?'':String(e.name).trim();
+   if((e.type==='other'||e.type==='mask')&&name!==''){errs.push(n+e.type+' entries take no name.');return}
+   if(/[:,\r\n\0]/.test(name)){errs.push(n+'names cannot contain a colon, comma or line break.');return}
+   var spec=ACL_TYPE[e.type]+':'+name;
+   if(mode==='x'){
+    if(e.type==='other'||(e.type!=='mask'&&name==='')){errs.push(n+'the owner, owning group and other entries cannot be removed. Modify them instead.');return}
+    specs.push(spec);
+   }else specs.push(spec+':'+aclPerm(e));
+  });
+  if(mode==='set'&&!errs.length){
+   var have={u:0,g:0,o:0};
+   (o.entries||[]).forEach(function(e){var nm=(e.name||'').trim();if(nm===''&&have[ACL_TYPE[e.type]]!==undefined)have[ACL_TYPE[e.type]]=1});
+   if(!(have.u&&have.g&&have.o))errs.push('--set needs an owner entry (user with empty name), an owning group entry (group with empty name) and an other entry.');
+  }
+ }
+ if(o.recursive)w.push('Recursive (-R) rewrites ACLs on every file and folder under the path.');
+ if(mode==='set')w.push('--set REPLACES the entire ACL. Entries that are not listed are lost. Save a backup first.');
+ if(mode==='x'&&(o.entries||[]).some(function(e){return e.type==='mask'}))w.push('The mask can only be removed when no named user or group entries remain, otherwise setfacl refuses.');
+ if(mode==='x')w.push('Lower risk: -x deletes the listed ACL entries. Users and groups named in them lose the access those entries gave and may fall back to the group or other permissions. Save a backup first with the getfacl command below.');
+ if(mode==='b')w.push('-b removes every extended ACL entry, including the default ACL, and leaves only the plain owner/group/other permissions.');
+ if(mode==='k'&&!o.dflt)w.push('-k removes the default ACL, so new files in the directory stop inheriting these entries.');
+ if(o.dflt&&mode==='b')w.push('-b already removes the default ACL too; -d is not needed.');
+ if(o.dflt&&mode==='k')w.push('-k already targets the default ACL; -d is not needed.');
+ if(o.nomask&&!(mode==='m'||mode==='set'))w.push('-n has no effect for this action.');
+ var flags=(o.recursive?' -R':'');
+ var dflag=(o.dflt&&(mode==='m'||mode==='set'||mode==='x'))?' -d':'';
+ var nflag=(o.nomask&&(mode==='m'||mode==='set'))?' -n':'';
+ var cmds=[];
+ if(!errs.length){
+  var main;
+  if(mode==='m')main='setfacl'+flags+dflag+nflag+' -m '+shqIfNeeded(specs.join(','))+' -- '+Q;
+  else if(mode==='set')main='setfacl'+flags+dflag+nflag+' --set '+shqIfNeeded(specs.join(','))+' -- '+Q;
+  else if(mode==='x')main='setfacl'+flags+dflag+' -x '+shqIfNeeded(specs.join(','))+' -- '+Q;
+  else if(mode==='k')main='setfacl'+flags+' -k -- '+Q;
+  else main='setfacl'+flags+' -b -- '+Q;
+  cmds.push({label:'setfacl (changes permissions)',text:main});
+ }
+ cmds.push({label:'getfacl (view)',text:'getfacl'+(o.recursive?' -R':'')+' -- '+Q});
+ cmds.push({label:'Back up the current ACLs',text:'getfacl'+(o.recursive?' -R':'')+' -- '+Q+' > acl-backup.txt',note:'Restore later with: setfacl --restore=acl-backup.txt  (getfacl strips a leading / from paths, so for an absolute path run the restore from / ; for a relative path run it from the same directory).'});
+ return {cmds:cmds,warnings:w,notes:lp.notes,errors:errs};
+}
+// ---- icacls ----
+var GRAN=[['D','Delete'],['DC','Delete child'],['RC','Read control'],['WDAC','Change permissions'],['WO','Take ownership'],['S','Synchronize'],['AS','Access system security'],['MA','Maximum allowed'],['RD','Read data / list folder'],['WD','Write data / add file'],['AD','Append data / add subfolder'],['REA','Read extended attributes'],['WEA','Write extended attributes'],['X','Execute / traverse'],['RA','Read attributes'],['WA','Write attributes'],['GR','Generic read'],['GW','Generic write'],['GE','Generic execute'],['GA','Generic all']];
+var GRAN_SET={};GRAN.forEach(function(g){GRAN_SET[g[0]]=1});
+var SIMPLE={F:'Full control',M:'Modify',RX:'Read and execute',R:'Read-only',W:'Write-only'};
+function icaclsCommands(o){
+ // o: {path, action, who, simple, gran:[codes], oi,ci,io,np, inh, recursive, cont, shell}
+ var shell=o.shell==='ps'?'ps':'cmd';
+ var errs=[],w=[],notes=[],act=o.action;
+ var rawPath=(o.path===''||o.path==null)?'C:\\path\\to\\target':o.path;
+ var p=winPath(rawPath,shell);
+ if(p.error)errs.push(p.error);
+ var needWho=['grant','grantr','deny','remove','removeg','removed'].indexOf(act)>=0;
+ var needRights=['grant','grantr','deny'].indexOf(act)>=0;
+ var who=(o.who||'').trim(),whoArg='',rights='';
+ if(needWho){
+  if(who==='')errs.push('Enter a principal such as BUILTIN\\Users or DOMAIN\\user.');
+  else if(/[:\/<>|"\r\n\0(),]/.test(who))errs.push('The principal cannot contain : / < > | " ( ) , or line breaks.');
+  else if(/^S-1-\d+(-\d+)*$/i.test(who)){who='*'+who.toUpperCase();notes.push('A plain SID needs a * prefix for icacls, so it is written as '+who+'.');}
+ }
+ if(needRights){
+  var flags='';
+  if(o.oi)flags+='(OI)';if(o.ci)flags+='(CI)';if(o.io)flags+='(IO)';if(o.np)flags+='(NP)';
+  if(o.io&&!o.oi&&!o.ci)errs.push('(IO) only works together with (OI) or (CI).');
+  var r;
+  if(o.simple==='G'){
+   var g=(o.gran||[]).filter(function(x){return GRAN_SET[x]});
+   if(!g.length)errs.push('Pick at least one granular right.');
+   r='('+g.join(',')+')';
+  }else if(SIMPLE[o.simple])r='('+o.simple+')';
+  else errs.push('Pick the rights to apply.');
+  rights=flags+r;
+  if(!errs.length&&who!==''){
+   var a=winArg(who+':'+rights,shell);if(a.error)errs.push(a.error);else whoArg=a.text;
+  }
+ }
+ if(needWho&&!needRights&&!errs.length){
+  var a2=winArg(who,shell);if(a2.error)errs.push(a2.error);else whoArg=a2.text;
+ }
+ var T=o.recursive?' /T':'',C=o.cont?' /C':'';
+ if(o.recursive&&act!=='view')w.push('/T applies this to every file and subfolder under the path. Check the path twice.');
+ if(o.recursive&&act==='view')w.push('/T lists every file and subfolder, which can be a very long output.');
+ if(act==='deny')w.push('DENY entries override grants, including for Administrators if they belong to the denied group. A wrong deny can lock you out. Prefer removing a grant.');
+ if(act==='reset')w.push('/reset replaces the ACL on the path with the default inherited ACL from its parent. All explicit entries are lost.');
+ if(act==='inh'&&o.inh==='r')w.push('/inheritance:r removes ALL inherited entries. If no explicit entries remain you can lose access. Use :d first to copy the inherited entries.');
+ if(act==='remove')w.push('/remove deletes every grant AND deny entry this principal has on the path. This removes access entries and may lock people out. Save an ACL backup first with the /save command below.');
+ if(act==='removeg')w.push('/remove:g deletes this principal\'s grant entries on the path. This removes access entries and may lock people out. Save an ACL backup first with the /save command below.');
+ if(act==='removed')w.push('/remove:d deletes this principal\'s deny entries on the path, which can give access back that a deny was blocking. Save an ACL backup first with the /save command below.');
+ if(act==='grantr')w.push('/grant:r replaces any existing explicit rights this principal has, instead of adding to them.');
+ if(/^[A-Za-z]:\\?$/.test(rawPath)&&act!=='view')w.push('This is a whole drive. Changing permissions on a drive root can affect the whole system.');
+ if(shell==='cmd'&&/%/.test(rawPath+who))w.push('A % in the path or name can be expanded by cmd.exe. Use the PowerShell option or double the % inside a .bat file.');
+ if(needRights&&o.simple!=='G'&&!o.oi&&!o.ci&&o.recursive===false){/*no-op*/}
+ var cmds=[];
+ if(!errs.length){
+  var pp=p.text,main;
+  if(act==='grant')main='icacls '+pp+' /grant '+whoArg+T+C;
+  else if(act==='grantr')main='icacls '+pp+' /grant:r '+whoArg+T+C;
+  else if(act==='deny')main='icacls '+pp+' /deny '+whoArg+T+C;
+  else if(act==='remove')main='icacls '+pp+' /remove '+whoArg+T+C;
+  else if(act==='removeg')main='icacls '+pp+' /remove:g '+whoArg+T+C;
+  else if(act==='removed')main='icacls '+pp+' /remove:d '+whoArg+T+C;
+  else if(act==='inh')main='icacls '+pp+' /inheritance:'+(['e','d','r'].indexOf(o.inh)>=0?o.inh:'e')+T+C;
+  else if(act==='reset')main='icacls '+pp+' /reset'+T+C;
+  else main='icacls '+pp+T+C;
+  if(act!=='view')cmds.push({label:'icacls (changes permissions)',text:main});
+  else cmds.push({label:'icacls (view)',text:main});
+  if(act!=='view')cmds.push({label:'View the result',text:'icacls '+pp});
+  if(act!=='view'){
+   var sv=(shell==='ps'?'':'')+'icacls '+pp+' /save acl-backup.txt'+(o.recursive?' /T':'');
+   cmds.push({label:'Back up current permissions (run this first)',text:sv,note:'Restore later with: icacls <parent folder> /restore acl-backup.txt  (the folder that contains the path).'});
+  }
+ }
+ return {cmds:cmds,warnings:w,notes:notes,errors:errs};
+}
+return {pad4:pad4,parseOctal:parseOctal,modeToSymbolic:modeToSymbolic,modeToLs:modeToLs,lsToMode:lsToMode,parseSymbolic:parseSymbolic,shq:shq,shqIfNeeded:shqIfNeeded,lpath:lpath,winPath:winPath,winArg:winArg,chmodCommands:chmodCommands,aclCommands:aclCommands,icaclsCommands:icaclsCommands,GRAN:GRAN,SIMPLE:SIMPLE};
+})();
+if(typeof module!=='undefined')module.exports=PERM;
+</script>
+
+<!-- ============ UI ============ -->
+<script id="ui">
+(function(){
+if(typeof document==='undefined')return;
+var $=function(id){return document.getElementById(id)};
+function copyText(t,b){
+ var o=b.textContent;
+ function done(ok){b.textContent=ok?'Copied':'Copy failed: select and copy by hand';setTimeout(function(){b.textContent=o},1800)}
+ function fallback(){try{var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=document.execCommand('copy');document.body.removeChild(ta);done(ok)}catch(e){done(false)}}
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){done(true)},fallback);else fallback();
+}
+function render(res,warnEl,outEl,errEl){
+ warnEl.innerHTML='';outEl.innerHTML='';
+ if(errEl)errEl.textContent=res.errors.join(' ');
+ res.warnings.forEach(function(t){var d=document.createElement('div');d.className='warn';d.textContent='Warning: '+t;warnEl.appendChild(d)});
+ (res.notes||[]).forEach(function(t){var d=document.createElement('div');d.className='hint';d.textContent='Note: '+t;warnEl.appendChild(d)});
+ res.cmds.forEach(function(c){
+  var l=document.createElement('label');l.textContent=c.label;outEl.appendChild(l);
+  var pre=document.createElement('pre');pre.textContent=c.text;outEl.appendChild(pre);
+  var b=document.createElement('button');b.type='button';b.textContent='Copy';b.onclick=function(){copyText(c.text,b)};outEl.appendChild(b);
+  if(c.note){var n=document.createElement('span');n.className='hint';n.textContent=c.note;outEl.appendChild(n)}
+ });
+}
+// ---- tabs ----
+function showTab(t){
+ ['chmod','acl','icacls'].forEach(function(k){$('p-'+k).hidden=k!==t;$('tab-'+k).setAttribute('aria-selected',k===t?'true':'false')});
+}
+document.querySelectorAll('#tabs .tab').forEach(function(b){b.onclick=function(){showTab(b.getAttribute('data-t'))}});
+
+// ---- chmod ----
+var BOXES=[['c_ur',256],['c_uw',128],['c_ux',64],['c_gr',32],['c_gw',16],['c_gx',8],['c_or',4],['c_ow',2],['c_ox',1],['c_suid',2048],['c_sgid',1024],['c_sticky',512]];
+function boxesMode(){var m=0;BOXES.forEach(function(b){if($(b[0]).checked)m|=b[1]});return m}
+function setBoxes(m){BOXES.forEach(function(b){$(b[0]).checked=!!(m&b[1])})}
+function chmodBuild(skip){
+ var m=boxesMode();
+ var res=PERM.chmodCommands({mode:m,path:$('c_path').value,recursive:$('c_R').checked});
+ if(skip!=='oct')$('c_oct').value=res.oct;
+ if(skip!=='sym')$('c_sym').value=res.sym;
+ render(res,$('c_warn'),$('c_out'),null);
+}
+BOXES.forEach(function(b){$(b[0]).onchange=function(){$('c_err').textContent='';chmodBuild()}});
+$('c_oct').oninput=function(){
+ var r=PERM.parseOctal($('c_oct').value);
+ if(!r.ok){$('c_err').textContent=r.error;return}
+ $('c_err').textContent='';setBoxes(r.mode);chmodBuild('oct');
+};
+$('c_sym').oninput=function(){
+ var r=PERM.parseSymbolic($('c_sym').value);
+ if(!r.ok){$('c_err').textContent=r.error;return}
+ $('c_err').textContent='';setBoxes(r.mode);chmodBuild('sym');
+};
+$('c_oct').onblur=$('c_sym').onblur=function(){if(!$('c_err').textContent)chmodBuild()};
+$('c_path').oninput=function(){chmodBuild(document.activeElement===$('c_oct')?'oct':document.activeElement===$('c_sym')?'sym':'')};
+$('c_R').onchange=function(){chmodBuild()};
+setBoxes(493);chmodBuild();
+
+// ---- ACL ----
+var aclRows=[];
+function aclAddRow(type,name,r,w,x){
+ var d=document.createElement('div');d.className='row';
+ d.innerHTML='<select class="t"><option value="user">user</option><option value="group">group</option><option value="other">other</option><option value="mask">mask</option></select>'+
+ '<input class="n mono" placeholder="name (empty = owner/owning group)" autocomplete="off" spellcheck="false" aria-label="Name">'+
+ '<span class="chk"><input type="checkbox" class="r"><label>r</label></span><span class="chk"><input type="checkbox" class="w"><label>w</label></span><span class="chk"><input type="checkbox" class="x"><label>x</label></span>'+
+ '<button type="button" class="sm del" aria-label="Remove this row">x</button>';
+ d.querySelector('.t').value=type;d.querySelector('.n').value=name||'';
+ d.querySelector('.r').checked=!!r;d.querySelector('.w').checked=!!w;d.querySelector('.x').checked=!!x;
+ var ids=['r','w','x'];ids.forEach(function(k,i){var cb=d.querySelector('.'+k),lab=cb.nextSibling;var id='aclc_'+Math.random().toString(36).slice(2);cb.id=id;lab.setAttribute('for',id)});
+ d.oninput=d.onchange=aclBuild;
+ d.querySelector('.del').onclick=function(){d.parentNode.removeChild(d);aclBuild()};
+ $('a_rows').appendChild(d);
+}
+function aclEntries(){
+ return Array.prototype.map.call($('a_rows').children,function(d){
+  return {type:d.querySelector('.t').value,name:d.querySelector('.n').value,r:d.querySelector('.r').checked,w:d.querySelector('.w').checked,x:d.querySelector('.x').checked};
+ });
+}
+function aclBuild(){
+ var mode=$('a_mode').value;
+ $('a_rowsBox').hidden=!(mode==='m'||mode==='set'||mode==='x');
+ $('a_d').disabled=(mode==='k'||mode==='b');
+ $('a_n').disabled=!(mode==='m'||mode==='set');
+ var res=PERM.aclCommands({path:$('a_path').value,mode:mode,entries:aclEntries(),dflt:$('a_d').checked,recursive:$('a_R').checked,nomask:$('a_n').checked});
+ render(res,$('a_warn'),$('a_out'),$('a_err'));
+}
+$('a_add').onclick=function(){aclAddRow('user','',1,0,0);aclBuild()};
+['a_path','a_mode','a_d','a_R','a_n'].forEach(function(k){$(k).oninput=aclBuild;$(k).onchange=aclBuild});
+aclAddRow('user','alice',1,1,1);aclAddRow('group','developers',1,0,1);aclAddRow('mask','',1,1,1);
+aclBuild();
+
+// ---- icacls ----
+PERM.GRAN.forEach(function(g){var d=document.createElement('div');d.className='chk';d.innerHTML='<input type="checkbox" class="g" id="ig_'+g[0]+'" value="'+g[0]+'"><label for="ig_'+g[0]+'">'+g[0]+' ('+g[1]+')</label>';$('i_granlist').appendChild(d)});
+function icaclsBuild(){
+ var act=$('i_act').value;
+ var needWho=['grant','grantr','deny','remove','removeg','removed'].indexOf(act)>=0;
+ var needRights=['grant','grantr','deny'].indexOf(act)>=0;
+ $('i_pbox').hidden=!needWho;$('i_rbox').hidden=!needRights;$('i_ibox').hidden=act!=='inh';
+ $('i_gran').hidden=$('i_simple').value!=='G';
+ var g=[].slice.call(document.querySelectorAll('.g:checked')).map(function(c){return c.value});
+ var res=PERM.icaclsCommands({path:$('i_path').value,action:act,who:$('i_who').value,simple:$('i_simple').value,gran:g,oi:$('i_OI').checked,ci:$('i_CI').checked,io:$('i_IO').checked,np:$('i_NP').checked,inh:$('i_inh').value,recursive:$('i_T').checked,cont:$('i_C').checked,shell:$('i_shell').value});
+ render(res,$('i_warn'),$('i_out'),$('i_err'));
+}
+['i_path','i_act','i_shell','i_who','i_simple','i_OI','i_CI','i_IO','i_NP','i_inh','i_T','i_C'].forEach(function(k){$(k).oninput=icaclsBuild;$(k).onchange=icaclsBuild});
+$('i_granlist').onchange=icaclsBuild;
+icaclsBuild();
+
+// ---- theme ----
+var r=document.documentElement,b=$('theme'),t=null;
+try{t=localStorage.getItem('perm-theme')}catch(e){}
+if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function setTheme(v,save){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';if(save){try{localStorage.setItem('perm-theme',v)}catch(e){}}}
+setTheme(t,false);
+b.onclick=function(){setTheme(r.getAttribute('data-theme')==='dark'?'light':'dark',true)};
+})();
+</script></body></html>
