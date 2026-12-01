@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cron Job Builder</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;background:#f6f7f9;color:#1b1f24}
+h1{font-size:1.5rem}label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #bbb;border-radius:6px;font:inherit}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem}.row label{font-size:.8rem;margin-top:.4rem}
+pre{background:#14181d;color:#d7e2ee;padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:#2563eb;color:#fff;font:inherit;cursor:pointer;margin-right:.5rem}
+.hint{color:#555;font-size:.9rem}.chk label{display:inline;font-weight:400;margin-left:.3rem}.chk input{width:auto}
+
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;color-scheme:dark}
+body{background:var(--bg)!important;color:var(--fg)!important}
+input,select,textarea{background:var(--card);color:var(--fg);border-color:var(--bd)!important}
+.hint{color:var(--hint)!important}
+pre{background:var(--pre)!important;color:var(--prefg)!important}
+button{background:var(--btn)!important}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Cron Job Builder</h1>
+<p class="hint">Fill in the schedule and command. Copy the bash command at the bottom and paste it into a terminal to install the job.</p>
+<label for="preset">Preset</label>
+<select id="preset">
+<option value="">Custom</option>
+<option value="* * * * *">Every minute</option>
+<option value="*/5 * * * *">Every 5 minutes</option>
+<option value="0 * * * *">Every hour</option>
+<option value="0 9 * * *" selected>Every day at 9:00 AM</option>
+<option value="0 9 * * 1-5">Weekdays at 9:00 AM</option>
+<option value="0 0 * * 0">Sundays at midnight</option>
+<option value="0 0 1 * *">First of the month at midnight</option>
+<option value="@reboot">At reboot</option>
+</select>
+<div class="row">
+<div><label for="min">Minute</label><input id="min" value="0"></div>
+<div><label for="hr">Hour</label><input id="hr" value="9"></div>
+<div><label for="dom">Day of month</label><input id="dom" value="*"></div>
+<div><label for="mon">Month</label><input id="mon" value="*"></div>
+<div><label for="dow">Day of week</label><input id="dow" value="*"></div>
+</div>
+<p class="hint" id="human"></p>
+<label for="cmd">Command to run</label>
+<textarea id="cmd" rows="2">/home/user/backup.sh</textarea>
+<label for="log">Log file (optional)</label>
+<input id="log" placeholder="/tmp/myjob.log">
+<div class="chk"><input type="checkbox" id="dedupe" checked><label for="dedupe">Skip if this exact job is already installed</label></div>
+<label>Cron line</label><pre id="line"></pre>
+<label>Bash command to install</label><pre id="out"></pre>
+<button id="copy">Copy bash command</button><button id="remove">Show removal command</button>
+<pre id="rm" hidden></pre>
+<script>
+const $=id=>document.getElementById(id);
+const sq=s=>"'"+s.replace(/'/g,"'\\''")+"'";
+function schedule(){return $('preset').value==='@reboot'?'@reboot':[$('min').value,$('hr').value,$('dom').value,$('mon').value,$('dow').value].map(v=>v.trim()||'*').join(' ')}
+function line(){let c=$('cmd').value.trim().replace(/\n+/g,' ');const l=$('log').value.trim();if(l)c+=' >> '+l+' 2>&1';return schedule()+' '+c}
+function describe(){const s=schedule();if(s==='@reboot')return 'Runs once at every reboot.';const o=$('preset').selectedOptions[0];return o&&o.value===s?o.text+'.':'Schedule: '+s}
+function build(){const L=line();$('line').textContent=L;$('human').textContent=describe();
+ const add='(crontab -l 2>/dev/null; printf "%s\\n" '+sq(L)+') | crontab -';
+ $('out').textContent=$('dedupe').checked?'crontab -l 2>/dev/null | grep -qxF '+sq(L)+' && echo "Already installed" || { '+add+' && echo "Installed"; }':add;
+ $('rm').textContent='crontab -l 2>/dev/null | grep -vxF '+sq(L)+' | crontab -'}
+$('preset').onchange=()=>{const v=$('preset').value;if(v&&v!=='@reboot'){const p=v.split(' ');['min','hr','dom','mon','dow'].forEach((k,i)=>$(k)['value']=p[i])}build()};
+['min','hr','dom','mon','dow','cmd','log','dedupe'].forEach(k=>$(k).oninput=()=>{if(k.length<=3&&k!=='cmd'&&k!=='log')$('preset').value='';build()});
+$('copy').onclick=()=>{navigator.clipboard.writeText($('out').textContent);$('copy').textContent='Copied'; setTimeout(()=>$('copy').textContent='Copy bash command',1500)};
+$('remove').onclick=()=>{$('rm').hidden=!$('rm').hidden};
+build();
+
+(function(){const r=document.documentElement,b=document.getElementById('theme');
+let t=null;try{t=localStorage.getItem('cron-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('cron-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark');})();
+</script></body></html>
