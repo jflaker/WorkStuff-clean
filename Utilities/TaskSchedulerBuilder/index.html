@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerShell Scheduled Task Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.days{display:flex;flex-wrap:wrap;gap:.4rem .9rem;margin-top:.3rem}
+.days label,.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+.days input,.chk input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>PowerShell Scheduled Task Builder</h1>
+<p class="hint">Fill in the task, then copy the PowerShell command at the bottom and paste it into PowerShell. It creates the job in Windows Task Scheduler. Runs only in your browser.</p>
+
+<label for="preset">Preset</label>
+<select id="preset">
+<option value="daily">Every day</option>
+<option value="weekdays" selected>Weekdays (Mon-Fri)</option>
+<option value="weekly">Weekly (pick days)</option>
+<option value="repeat">Repeat every N minutes</option>
+<option value="logon">At logon</option>
+<option value="startup">At startup</option>
+<option value="once">One time</option>
+</select>
+
+<div class="grid">
+<div id="timeBox"><label for="time">Time (24h)</label><input id="time" type="time" value="09:00"></div>
+<div id="dateBox"><label for="date">Date (one time)</label><input id="date" type="date"></div>
+<div id="intBox"><label for="interval">Every N minutes</label><input id="interval" type="number" min="1" value="15"></div>
+</div>
+<div id="daysBox"><label>Days</label><div class="days" id="days"></div></div>
+
+<label for="name">Task name</label>
+<input id="name" value="MyScheduledJob">
+<label for="prog">Program to run</label>
+<input id="prog" value="powershell.exe">
+<label for="args">Arguments</label>
+<textarea id="args" rows="2">-NoProfile -ExecutionPolicy Bypass -File "C:\Scripts\backup.ps1"</textarea>
+<div class="grid">
+<div><label for="who">Run as</label>
+<select id="who"><option value="me">Me (current user, when logged on)</option><option value="system">SYSTEM (runs even when logged off, needs admin)</option></select></div>
+</div>
+<div class="chk"><input type="checkbox" id="high"><label for="high">Run with highest privileges (needs admin PowerShell)</label></div>
+<div class="chk"><input type="checkbox" id="catch" checked><label for="catch">Run as soon as possible if a run was missed</label></div>
+<div class="chk"><input type="checkbox" id="battery" checked><label for="battery">Allow on battery power</label></div>
+
+<p class="hint err" id="msg"></p>
+<label>PowerShell install command</label>
+<pre id="out"></pre>
+<button id="copy">Copy PowerShell command</button><button id="dl">Download as .ps1</button>
+<label>Check and remove</label>
+<pre id="rm"></pre>
+<button id="copyRm">Copy removal command</button>
+<p class="hint">If a task with the same name already exists, <code>-Force</code> replaces it. Open PowerShell as Administrator for SYSTEM or highest-privilege tasks.</p>
+
+<script>
+const $=id=>document.getElementById(id);
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+DAYS.forEach(d=>{const s=document.createElement('span');s.innerHTML=`<input type="checkbox" class="d" id="d_${d}" value="${d}"><label for="d_${d}">${d.slice(0,3)}</label>`;$('days').appendChild(s)});
+const sq=s=>"'"+s.replace(/'/g,"''")+"'";
+function setDays(a){document.querySelectorAll('.d').forEach(c=>c.checked=a.includes(c.value))}
+function sync(){
+ const p=$('preset').value;
+ $('timeBox').hidden=!['daily','weekdays','weekly','once'].includes(p)&&p!=='repeat';
+ $('dateBox').hidden=p!=='once';
+ $('intBox').hidden=p!=='repeat';
+ $('daysBox').hidden=p!=='weekly';
+ $('timeBox').querySelector('label').textContent=p==='repeat'?'Start time (24h)':'Time (24h)';
+ build();
+}
+function build(){
+ const p=$('preset').value,msg=$('msg');msg.textContent='';
+ const time=$('time').value||'09:00';
+ let trig='';
+ if(p==='daily')trig=`New-ScheduledTaskTrigger -Daily -At ${sq(time)}`;
+ else if(p==='weekdays')trig=`New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At ${sq(time)}`;
+ else if(p==='weekly'){const ds=[...document.querySelectorAll('.d:checked')].map(c=>c.value);
+  if(!ds.length){msg.textContent='Pick at least one day.';}
+  trig=`New-ScheduledTaskTrigger -Weekly -DaysOfWeek ${ds.join(',')||'Monday'} -At ${sq(time)}`;}
+ else if(p==='repeat'){const n=Math.max(1,parseInt($('interval').value||'15',10));
+  trig=`New-ScheduledTaskTrigger -Once -At ${sq(time)} -RepetitionInterval (New-TimeSpan -Minutes ${n}) -RepetitionDuration (New-TimeSpan -Days 3650)`;}
+ else if(p==='logon')trig='New-ScheduledTaskTrigger -AtLogOn';
+ else if(p==='startup')trig='New-ScheduledTaskTrigger -AtStartup';
+ else if(p==='once'){const d=$('date').value;if(!d)msg.textContent='Pick a date for a one-time task.';
+  trig=`New-ScheduledTaskTrigger -Once -At ${sq((d||'2026-01-01')+' '+time)}`;}
+ const name=$('name').value.trim()||'MyScheduledJob';
+ const prog=$('prog').value.trim();const args=$('args').value.trim().replace(/\n+/g,' ');
+ if(!prog)msg.textContent='Enter a program to run.';
+ const act=`$action = New-ScheduledTaskAction -Execute ${sq(prog)}`+(args?` -Argument ${sq(args)}`:'');
+ const parts=[act,`$trigger = ${trig}`];
+ const sys=$('who').value==='system',hi=$('high').checked;
+ if(sys)parts.push(`$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest`);
+ else parts.push(`$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel ${hi?'Highest':'Limited'}`);
+ let set='$settings = New-ScheduledTaskSettingsSet';
+ if($('catch').checked)set+=' -StartWhenAvailable';
+ if($('battery').checked)set+=' -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries';
+ parts.push(set);
+ parts.push(`Register-ScheduledTask -TaskName ${sq(name)} -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force`);
+ $('out').textContent=parts.join('; ');
+ $('rm').textContent=`Get-ScheduledTask -TaskName ${sq(name)}\nUnregister-ScheduledTask -TaskName ${sq(name)} -Confirm:$false`;
+}
+$('preset').onchange=()=>{if($('preset').value==='weekdays')setDays([]);sync()};
+['time','date','interval','name','prog','args','who','high','catch','battery'].forEach(k=>{$(k).oninput=build;$(k).onchange=build});
+$('days').onchange=build;
+function copy(t,b){navigator.clipboard.writeText(t);const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)}
+$('copy').onclick=e=>copy($('out').textContent,e.target);
+$('copyRm').onclick=e=>copy($('rm').textContent,e.target);
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('out').textContent.split('; ').join('\r\n')+'\r\n'],{type:'text/plain'}));a.download='install-task.ps1';a.click()};
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+sync();
+</script></body></html>
