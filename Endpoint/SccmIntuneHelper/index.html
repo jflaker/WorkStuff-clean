@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCCM / MECM + Intune Helper</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--tab:#e3e8ee}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--tab:#232b35;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.chk{margin-top:.5rem}.chk input{width:auto}.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-word;min-height:2rem}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button.tab{background:var(--tab);color:var(--fg);border:1px solid var(--bd)}
+button.tab[aria-selected=true]{background:var(--btn);color:#fff;border-color:var(--btn)}
+button.sec{background:var(--tab);color:var(--fg);border:1px solid var(--bd)}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444}
+.warn{border-left:4px solid #f59e0b;padding:.3rem .8rem;background:var(--card)}
+.row{display:grid;grid-template-columns:minmax(150px,1.2fr) 4fr auto auto;gap:.5rem;align-items:start;border:1px solid var(--bd);border-radius:8px;padding:.5rem;margin:.4rem 0;background:var(--card)}
+.row .flds{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.4rem}
+.row .flds label{margin:0 0 .1rem;font-size:.8rem;font-weight:500}
+.row .not{white-space:nowrap;padding-top:.5rem}.row .not input{width:auto}.row .not label{display:inline;margin:0 0 0 .2rem;font-weight:400}
+.row button{margin:0}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>SCCM / MECM + Intune Helper</h1>
+<p class="hint">Fill in the form, then copy the generated query or script at the bottom of each tab. Everything runs in your browser; nothing is sent anywhere. Always review output and try it on a test collection or device first.</p>
+
+<div class="grid">
+<div><label for="site">Site code</label><input id="site" value="ABC" maxlength="3"></div>
+<div><label for="prov">SMS Provider (site server) FQDN</label><input id="prov" value="sccm01.contoso.local"></div>
+</div>
+<p class="hint err" id="gmsg"></p>
+
+<div role="tablist">
+<button class="tab" role="tab" id="t1" aria-selected="true" data-tab="p1">1. WQL collection query</button>
+<button class="tab" role="tab" id="t2" aria-selected="false" data-tab="p2">2. Report snippets</button>
+<button class="tab" role="tab" id="t3" aria-selected="false" data-tab="p3">3. Detection script</button>
+</div>
+
+<!-- TAB 1 -->
+<section id="p1">
+<div class="grid">
+<div><label for="ckind">Collection type</label><select id="ckind"><option value="device">Device collection (SMS_R_System)</option><option value="user">User collection (SMS_R_User)</option></select></div>
+<div><label for="cpreset">Preset</label><select id="cpreset"></select></div>
+<div><label for="cjoin">Combine conditions</label><select id="cjoin"><option value="and">ALL must match (AND)</option><option value="or">ANY can match (OR)</option></select></div>
+</div>
+<div id="rows"></div>
+<button id="addRow" class="sec" type="button">+ Add condition</button>
+<p class="hint err" id="wmsg"></p>
+<label>WQL query (paste into the collection's query rule: Edit Query Statement)</label>
+<pre id="wqlOut"></pre>
+<button id="wqlCopy" type="button">Copy WQL query</button>
+<label>Optional: PowerShell to create the collection with this rule (run in the ConfigMgr console PowerShell)</label>
+<div class="grid">
+<div><label for="cname">New collection name</label><input id="cname" value="Test - Windows 11 devices"></div>
+<div><label for="climit">Limiting collection</label><input id="climit" value="All Systems"></div>
+</div>
+<pre id="wqlPs"></pre>
+<button id="wqlPsCopy" type="button">Copy PowerShell</button>
+<p class="hint">Notes: version and client-version comparisons are string comparisons in WQL (so "10.0" sorts after "9.0"); use exact or prefix matches where it matters. Software and hardware conditions rely on hardware/software inventory being enabled. "Active/inactive" uses the client's activity status, not a live ping. Backslashes and quotes are escaped for you.</p>
+</section>
+
+<!-- TAB 2 -->
+<section id="p2" hidden>
+<label for="rtype">Report</label>
+<select id="rtype"></select>
+<p class="hint" id="rdesc"></p>
+<div class="grid" id="rparams"></div>
+<div class="chk"><input type="checkbox" id="rcsv" checked><label for="rcsv">Export to CSV (otherwise show a table)</label></div>
+<label>PowerShell / SQL report snippet</label>
+<pre id="repOut"></pre>
+<button id="repCopy" type="button">Copy snippet</button><button id="repDl" class="sec" type="button">Download as .ps1</button>
+<p class="hint">Reports are read-only. The two "action" items (refresh a collection, trigger inventory) only request a normal refresh/cycle. SQL examples use views (v_R_System, v_GS_*) with <code>Invoke-Sqlcmd</code> (SqlServer module); newer module versions may need <code>-TrustServerCertificate</code> added. Intune examples need the Microsoft.Graph module and sign-in with a read-only scope.</p>
+</section>
+
+<!-- TAB 3 -->
+<section id="p3" hidden>
+<div class="grid">
+<div><label for="dkind">Detect by</label><select id="dkind">
+<option value="registry">Registry key / value</option>
+<option value="file">File or folder exists / version</option>
+<option value="msi">MSI product code (installed)</option>
+<option value="service">Service exists / running</option></select></div>
+<div><label for="dlabel">Label for the success message</label><input id="dlabel" value="Contoso App"></div>
+</div>
+
+<div class="k-registry">
+<div class="grid">
+<div><label for="rhive">Hive</label><select id="rhive"><option value="LocalMachine">HKLM</option><option value="CurrentUser">HKCU (user context only)</option><option value="ClassesRoot">HKCR</option><option value="Users">HKU</option></select></div>
+<div><label for="rview">Registry view</label><select id="rview"><option value="Registry64">64-bit</option><option value="Registry32">32-bit (WOW6432Node)</option></select></div>
+</div>
+<label for="rpath">Key path (without hive)</label><input id="rpath" value="SOFTWARE\Contoso\App">
+<div class="grid">
+<div><label for="rname">Value name (blank = key exists only)</label><input id="rname" value="Version"></div>
+<div><label for="rmode">Value check</label><select id="rmode"><option value="exists">Value exists</option><option value="equals">Equals</option><option value="version">Version is at least</option></select></div>
+<div><label for="rexp">Expected value</label><input id="rexp" value="1.2.3"></div>
+</div></div>
+
+<div class="k-file" hidden>
+<div class="grid">
+<div><label for="fpath">Path (env variables allowed)</label><input id="fpath" value="%ProgramFiles%\Contoso\App\app.exe"></div>
+<div><label for="ftype">Type</label><select id="ftype"><option value="Leaf">File</option><option value="Container">Folder</option></select></div>
+<div><label for="fver">Minimum file version (optional, files only)</label><input id="fver" value="" placeholder="1.2.3.4"></div>
+</div></div>
+
+<div class="k-msi" hidden>
+<div class="grid">
+<div><label for="mcode">MSI product code (GUID)</label><input id="mcode" value="{12345678-1234-1234-1234-123456789ABC}"></div>
+<div><label for="mver">Minimum DisplayVersion (optional)</label><input id="mver" value=""></div>
+</div></div>
+
+<div class="k-service" hidden>
+<div class="grid">
+<div><label for="sname">Service name (not display name)</label><input id="sname" value="Spooler"></div>
+<div><label for="sstate">Must be</label><select id="sstate"><option value="Running">Running</option><option value="any">Just installed</option></select></div>
+</div></div>
+
+<div class="chk"><input type="checkbox" id="drelaunch" checked><label for="drelaunch">If started as 32-bit PowerShell on 64-bit Windows, re-run in 64-bit (file paths and registry)</label></div>
+<p class="hint err" id="dmsg"></p>
+<label>Detection script (PowerShell)</label>
+<pre id="detOut"></pre>
+<button id="detCopy" type="button">Copy detection script</button><button id="detDl" class="sec" type="button">Download as .ps1</button>
+<p class="hint">Detected = the script exits 0 <b>and</b> writes something to STDOUT. Anything else (exit 1, error, no output) = not detected. For Intune use it as a Win32 app "custom script" detection rule; for ConfigMgr choose "Use a custom script to detect the presence of this deployment type". If this runs as SYSTEM, HKCU and user-profile paths refer to the SYSTEM account.</p>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const clean=s=>String(s==null?'':s).replace(/[\r\n]+/g,' ').trim();
+// PowerShell single-quoted literal; curly quotes count as quotes in PowerShell too
+const sq=s=>"'"+clean(s).replace(/['\u2018\u2019\u201A\u201B]/g,m=>m+m)+"'";
+const sqRaw=s=>"'"+String(s).replace(/['\u2018\u2019\u201A\u201B]/g,m=>m+m)+"'";
+// WQL double-quoted literal
+const wq=s=>clean(s).replace(/\\/g,'\\\\').replace(/"/g,'\\"');
+const W=s=>'"'+wq(s)+'"';
+const like=s=>{const c=clean(s);return W(c.indexOf('%')<0?'%'+c+'%':c)};
+const need=(v,l)=>{if(!clean(v))throw new Error(l+' is required');return clean(v)};
+const num=(v,l,min)=>{const n=Number(clean(v));if(!Number.isFinite(n)||clean(v)===''||n<(min==null?0:min))throw new Error(l+' must be a number >= '+(min==null?0:min));return n};
+const OPS=['=','!=','<>','<','<=','>','>='];
+const op=o=>{if(OPS.indexOf(o)<0)throw new Error('bad operator');return o};
+const NEG={'=':'!=','!=':'=','<>':'=','<':'>=','>':'<=','<=':'>','>=':'<','like':'not like','not like':'like'};
+const cmp=(p,o,v,neg)=>p+' '+(neg?NEG[o]:o)+' '+v;
+const grp=(parts,neg)=>{const x=parts.map(a=>cmp(a[0],a[1],a[2],neg));return x.length>1?'('+x.join(neg?' or ':' and ')+')':x[0]};
+const ins=(cls,where,neg)=>'SMS_R_System.ResourceId '+(neg?'not in':'in')+' (select ResourceId from '+cls+' where '+where+')';
+const dago=n=>'DateAdd(dd,-'+n+',GetDate())';
+const ARP='SMS_G_System_ADD_REMOVE_PROGRAMS';
+const OPSEL=[['=','equals'],['<','less than'],['<=','at most'],['>','greater than'],['>=','at least']];
+const AGEOPT=[['older','older than'],['newer','within the last']];
+
+/* ---------- WQL: condition definitions ---------- */
+const DEV={
+ name:{label:'Device name',f:[{k:'t',l:'Name (wildcards % ok)',d:'LAB-'}],g:(v,n)=>cmp('SMS_R_System.Name','like',like(need(v.t,'Device name')),n)},
+ sw:{label:'Installed software',f:[{k:'name',l:'Display name contains',d:'Google Chrome'},{k:'vop',l:'Version',s:[['any','any version'],...OPSEL],d:'any'},{k:'ver',l:'Version value',d:''},{k:'a64',l:'Include 64-bit entries',s:[['1','yes'],['0','no']],d:'1'}],
+  g:(v,n)=>{let w='DisplayName like '+like(need(v.name,'Software name'));
+   if(v.vop&&v.vop!=='any')w+=' and Version '+op(v.vop)+' '+W(need(v.ver,'Version value'));
+   if(v.a64==='0')return ins(ARP,w,n);
+   return n?'('+ins(ARP,w,1)+' and '+ins(ARP+'_64',w,1)+')':'('+ins(ARP,w)+' or '+ins(ARP+'_64',w)+')'}},
+ os:{label:'Operating system / build',f:[{k:'mode',l:'Match',s:[['win10','Windows 10 workstation'],['win11','Windows 11 workstation'],['server','Any Windows Server'],['name','OS name contains'],['build','Build starts with']],d:'win11'},{k:'t',l:'Text (for name/build)',d:''}],
+  g:(v,n)=>{const W10='%Workstation 10.0%';
+   if(v.mode==='win10')return grp([['SMS_R_System.OperatingSystemNameandVersion','like',W(W10)],['SMS_R_System.Build','like','"10.0.1%"']],n);
+   if(v.mode==='win11')return grp([['SMS_R_System.OperatingSystemNameandVersion','like',W(W10)],['SMS_R_System.Build','like','"10.0.2%"']],n);
+   if(v.mode==='server')return cmp('SMS_R_System.OperatingSystemNameandVersion','like','"%Server%"',n);
+   if(v.mode==='build')return cmp('SMS_R_System.Build','like',W(need(v.t,'Build prefix')+(clean(v.t).indexOf('%')<0?'%':'')),n);
+   return cmp('SMS_R_System.OperatingSystemNameandVersion','like',like(need(v.t,'OS name')),n)}},
+ inactive:{label:'Last logon / activity age',f:[{k:'src',l:'Based on',s:[['logon','AD last logon (LastLogonTimestamp)'],['active','Client last active time'],['hw','Last hardware inventory']],d:'logon'},{k:'mode',l:'Is',s:AGEOPT,d:'older'},{k:'days',l:'Days',d:'30'}],
+  g:(v,n)=>{const d=num(v.days,'Days',0),o=v.mode==='newer'?'>=':'<',e=dago(d);
+   if(v.src==='active')return ins('SMS_G_System_CH_ClientSummary','LastActiveTime '+o+' '+e,n);
+   if(v.src==='hw')return ins('SMS_G_System_WORKSTATION_STATUS','LastHardwareScan '+o+' '+e,n);
+   return cmp('SMS_R_System.LastLogonTimestamp',o,e,n)}},
+ client:{label:'Client installed / version',f:[{k:'mode',l:'Condition',s:[['has','Client is installed'],['none','Client is NOT installed'],['ver','Client version']],d:'has'},{k:'vop',l:'Version',s:OPSEL,d:'<'},{k:'ver',l:'Version value',d:'5.00.9122.1000'}],
+  g:(v,n)=>{if(v.mode==='ver')return cmp('SMS_R_System.ClientVersion',op(v.vop),W(need(v.ver,'Client version')),n);
+   const none=(v.mode==='none')!==!!n;
+   return none?'(SMS_R_System.Client = 0 or SMS_R_System.Client is null)':'SMS_R_System.Client = 1'}},
+ status:{label:'Client active status',f:[{k:'s',l:'Status',s:[['1','Active'],['0','Inactive']],d:'0'}],g:(v,n)=>ins('SMS_G_System_CH_ClientSummary','ClientActiveStatus = '+(v.s==='0'?0:1),n)},
+ boot:{label:'Last boot time',f:[{k:'mode',l:'Last boot is',s:AGEOPT,d:'older'},{k:'days',l:'Days',d:'14'}],
+  g:(v,n)=>ins('SMS_G_System_OPERATING_SYSTEM','LastBootUpTime '+(v.mode==='newer'?'>=':'<')+' '+dago(num(v.days,'Days',0)),n)},
+ ram:{label:'Installed RAM',f:[{k:'op',l:'RAM is',s:OPSEL,d:'<'},{k:'gb',l:'GB',d:'8'}],
+  g:(v,n)=>ins('SMS_G_System_X86_PC_MEMORY','TotalPhysicalMemory '+op(v.op)+' '+Math.round(num(v.gb,'RAM GB',0)*1048576),n)},
+ disk:{label:'Disk size / free space',f:[{k:'drv',l:'Drive',d:'C:'},{k:'m',l:'Measure',s:[['FreeSpace','Free space'],['Size','Total size']],d:'FreeSpace'},{k:'op',l:'Is',s:OPSEL,d:'<'},{k:'gb',l:'GB',d:'20'}],
+  g:(v,n)=>ins('SMS_G_System_LOGICAL_DISK','DeviceID = '+W(need(v.drv,'Drive'))+' and '+(v.m==='Size'?'Size':'FreeSpace')+' '+op(v.op)+' '+Math.round(num(v.gb,'Disk GB',0)*1024),n)},
+ mfr:{label:'Manufacturer',f:[{k:'t',l:'Contains',d:'Dell'}],g:(v,n)=>ins('SMS_G_System_COMPUTER_SYSTEM','Manufacturer like '+like(need(v.t,'Manufacturer')),n)},
+ model:{label:'Model',f:[{k:'t',l:'Contains',d:'Latitude'}],g:(v,n)=>ins('SMS_G_System_COMPUTER_SYSTEM','Model like '+like(need(v.t,'Model')),n)},
+ ou:{label:'AD OU',f:[{k:'mode',l:'Match',s:[['eq','equals'],['like','contains']],d:'eq'},{k:'t',l:'OU path (contoso.local/Computers/Lab)',d:'contoso.local/Computers'}],
+  g:(v,n)=>v.mode==='like'?cmp('SMS_R_System.SystemOUName','like',like(need(v.t,'OU')),n):cmp('SMS_R_System.SystemOUName','=',W(need(v.t,'OU')),n)},
+ group:{label:'AD security group',f:[{k:'t',l:'DOMAIN\\Group',d:'CONTOSO\\Lab Computers'}],g:(v,n)=>cmp('SMS_R_System.SystemGroupName','=',W(need(v.t,'Group')),n)}
+};
+const USR={
+ uname:{label:'User name',f:[{k:'t',l:'User name contains',d:'jsmith'}],g:(v,n)=>cmp('SMS_R_User.UserName','like',like(need(v.t,'User name')),n)},
+ full:{label:'Full name',f:[{k:'t',l:'Contains',d:'Smith'}],g:(v,n)=>cmp('SMS_R_User.FullUserName','like',like(need(v.t,'Full name')),n)},
+ mail:{label:'E-mail address',f:[{k:'t',l:'Contains',d:'@contoso.com'}],g:(v,n)=>cmp('SMS_R_User.Mail','like',like(need(v.t,'E-mail')),n)},
+ group:{label:'AD security group',f:[{k:'t',l:'DOMAIN\\Group',d:'CONTOSO\\Helpdesk'}],g:(v,n)=>cmp('SMS_R_User.UserGroupName','=',W(need(v.t,'Group')),n)},
+ ou:{label:'AD OU',f:[{k:'mode',l:'Match',s:[['eq','equals'],['like','contains']],d:'eq'},{k:'t',l:'OU path (contoso.local/Users/Staff)',d:'contoso.local/Users'}],
+  g:(v,n)=>v.mode==='like'?cmp('SMS_R_User.UserOUName','like',like(need(v.t,'OU')),n):cmp('SMS_R_User.UserOUName','=',W(need(v.t,'OU')),n)}
+};
+const PRESETS={
+ device:[
+  ['(custom - start empty)','and',[]],
+  ['Windows 11 workstations','and',[{_:'os',mode:'win11'}]],
+  ['Windows 10 workstations','and',[{_:'os',mode:'win10'}]],
+  ['Windows Servers','and',[{_:'os',mode:'server'}]],
+  ['Inactive clients (no activity 30+ days)','and',[{_:'inactive',src:'active',mode:'older',days:'30'}]],
+  ['Stale AD computers (no logon 90+ days)','and',[{_:'inactive',src:'logon',mode:'older',days:'90'}]],
+  ['Devices without the ConfigMgr client','and',[{_:'client',mode:'none'}]],
+  ['Outdated client version','and',[{_:'client',mode:'ver',vop:'<',ver:'5.00.9122.1000'}]],
+  ['Low free disk space on C: (< 10 GB)','and',[{_:'disk',drv:'C:',m:'FreeSpace',op:'<',gb:'10'}]],
+  ['Low RAM (< 8 GB)','and',[{_:'ram',op:'<',gb:'8'}]],
+  ['Not rebooted in 14+ days','and',[{_:'boot',mode:'older',days:'14'}]],
+  ['Dell Latitude laptops','and',[{_:'mfr',t:'Dell'},{_:'model',t:'Latitude'}]],
+  ['Has Google Chrome (any version)','and',[{_:'sw',name:'Google Chrome',vop:'any',a64:'1'}]],
+  ['Windows 11 OR Windows 10 workstations','or',[{_:'os',mode:'win11'},{_:'os',mode:'win10'}]]
+ ],
+ user:[
+  ['(custom - start empty)','and',[]],
+  ['Members of an AD group','and',[{_:'group'}]],
+  ['Users in an OU','and',[{_:'ou'}]],
+  ['Users with a company e-mail','and',[{_:'mail'}]]
+ ]
+};
+
+let rows=[];
+function defaults(defs,type){const o={_:type};defs[type].f.forEach(f=>o[f.k]=f.d!=null?f.d:'');return o}
+function genWql(kind,join,rowList){
+ const defs=kind==='user'?USR:DEV, errs=[], conds=[];
+ rowList.forEach((r,i)=>{try{if(!defs[r._])throw new Error('unknown condition');conds.push(defs[r._].g(r,!!r.neg))}catch(e){errs.push('Condition '+(i+1)+': '+e.message)}});
+ let q;
+ if(kind==='user')q='select SMS_R_User.ResourceID, SMS_R_User.ResourceType, SMS_R_User.Name, SMS_R_User.UniqueUserName, SMS_R_User.WindowsNTDomainName from SMS_R_User';
+ else q='select SMS_R_System.ResourceId, SMS_R_System.ResourceType, SMS_R_System.Name, SMS_R_System.SMSUniqueIdentifier, SMS_R_System.ResourceDomainORWorkgroup, SMS_R_System.Client from SMS_R_System';
+ if(conds.length)q+='\nwhere '+conds.join('\n  '+(join==='or'?'or':'and')+' ');
+ else if(!errs.length)errs.push('No conditions: this query matches every '+(kind==='user'?'user':'device')+'.');
+ return {q,errs};
+}
+function genCollPs(kind,q,name,limit,site,prov){
+ const U=kind==='user',L=[];
+ L.push(connectBlock(site,prov));
+ L.push('$query = '+sqRaw(q.replace(/\s*\n\s*/g,' ')));
+ L.push('$col = '+(U?'New-CMUserCollection':'New-CMDeviceCollection')+' -Name '+sq(name)+' -LimitingCollectionName '+sq(limit)+' -RefreshType Periodic -RefreshSchedule (New-CMSchedule -RecurInterval Days -RecurCount 1)');
+ L.push((U?'Add-CMUserCollectionQueryMembershipRule':'Add-CMDeviceCollectionQueryMembershipRule')+' -CollectionId $col.CollectionID -RuleName '+sq('Query rule')+' -QueryExpression $query');
+ L.push('$col | Select-Object CollectionID, Name');
+ return L.join('\n');
+}
+function connectBlock(site,prov){
+ const s=clean(site)||'ABC',p=clean(prov)||'sccm01.contoso.local';
+ return ['# Connect to ConfigMgr (run from a machine with the admin console installed)',
+ "if (-not (Get-Module ConfigurationManager)) { Import-Module \"$($env:SMS_ADMIN_UI_PATH)\\..\\ConfigurationManager.psd1\" }",
+ 'if (-not (Get-PSDrive -Name '+sq(s)+" -ErrorAction SilentlyContinue)) { New-PSDrive -Name "+sq(s)+' -PSProvider CMSite -Root '+sq(p)+' | Out-Null }',
+ 'Set-Location '+sq(s+':')].join('\n');
+}
+
+/* ---------- Reports ---------- */
+const exp=(p,csv,_unused,sel)=>csv?' | Select-Object '+sel+' | Export-Csv -Path '+sq(p.csv||'C:\\Temp\\report.csv')+' -NoTypeInformation -Encoding UTF8':' | Select-Object '+sel+' | Format-Table -AutoSize';
+function sqlWrap(p,csv,sql){
+ const db=clean(p.db)||('CM_'+(clean(p.site)||'ABC')),srv=clean(p.sql)||'sql01.contoso.local';
+ const L=['# Read-only SQL query against the ConfigMgr site database (needs the SqlServer module and db_datareader)',
+ '$q = @\'',sql,"'@",
+ '$rows = Invoke-Sqlcmd -ServerInstance '+sq(srv)+' -Database '+sq(db)+' -Query $q -ErrorAction Stop'];
+ L.push(csv?'$rows | Select-Object * -ExcludeProperty RowError,RowState,Table,ItemArray,HasErrors | Export-Csv -Path '+sq(p.csv||'C:\\Temp\\report.csv')+' -NoTypeInformation -Encoding UTF8':'$rows | Format-Table -AutoSize');
+ return L.join('\n');
+}
+const sqlq=s=>clean(s).replace(/'/g,"''");
+const REPORTS={
+ cmInactive:{label:'ConfigMgr: devices inactive for N days (Get-CMDevice)',uses:['days'],d:'Clients whose last active time is older than N days.',
+  g:(p,c)=>connectBlock(p.site,p.prov)+'\n$cutoff = (Get-Date).AddDays(-'+num(p.days,'Days',0)+')\nGet-CMDevice -Fast | Where-Object { $_.LastActiveTime -and $_.LastActiveTime -lt $cutoff }'+exp(p,c,0,'Name,ResourceID,ClientVersion,DeviceOS,DeviceOSBuild,LastActiveTime,LastLogonUser')},
+ cmAll:{label:'ConfigMgr: all devices with client version and OS (Get-CMDevice)',uses:[],d:'Inventory of device name, client version, OS, last activity.',
+  g:(p,c)=>connectBlock(p.site,p.prov)+'\nGet-CMDevice'+exp(p,c,0,'Name,ResourceID,IsClient,ClientVersion,DeviceOS,DeviceOSBuild,LastActiveTime,CurrentLogonUser,PrimaryUser')},
+ cmClientVer:{label:'ConfigMgr: count of devices per client version',uses:[],d:'Quick view of client version spread.',
+  g:(p,c)=>connectBlock(p.site,p.prov)+'\nGet-CMDevice -Fast | Group-Object ClientVersion | Sort-Object Count -Descending'+exp(p,c,0,'Count,Name')},
+ cmColl:{label:'ConfigMgr: members of a collection (Get-CMCollectionMember)',uses:['coll'],d:'Lists devices in a collection by name.',
+  g:(p,c)=>connectBlock(p.site,p.prov)+'\nGet-CMCollectionMember -CollectionName '+sq(need(p.coll,'Collection name'))+exp(p,c,0,'Name,ResourceID,ClientVersion,DeviceOS,LastActiveTime')},
+ cimSw:{label:'ConfigMgr: installed software by name (WMI / Get-CimInstance)',uses:['sw'],d:'Queries the SMS Provider namespace directly; no admin console needed.',
+  g:(p,c)=>{const cn=sq(p.prov||'sccm01.contoso.local');return '$ns = '+sq('root\\SMS\\site_'+(clean(p.site)||'ABC'))+'\n$like = '+sq(like(need(p.sw,'Software name')))+'\n$names = @{}\nGet-CimInstance -ComputerName '+cn+' -Namespace $ns -Query \'select ResourceId, Name from SMS_R_System\' -ErrorAction Stop | ForEach-Object { $names[[int]$_.ResourceId] = $_.Name }\n$sw = foreach ($cls in \'SMS_G_System_ADD_REMOVE_PROGRAMS\', \'SMS_G_System_ADD_REMOVE_PROGRAMS_64\') {\n    Get-CimInstance -ComputerName '+cn+' -Namespace $ns -Query "select ResourceId, DisplayName, Version, Publisher, InstallDate from $cls where DisplayName like $like" -ErrorAction Stop\n}\n$sw | Select-Object @{ n = \'ComputerName\'; e = { $names[[int]$_.ResourceId] } }, DisplayName, Version, Publisher, InstallDate'+(c?' | Export-Csv -Path '+sq(p.csv||'C:\\Temp\\report.csv')+' -NoTypeInformation -Encoding UTF8':' | Format-Table -AutoSize')}},
+ cimRefresh:{label:'Action: update collection membership now (Invoke-CimMethod)',uses:['collid'],d:'Requests a normal membership refresh of one collection (no changes to rules).',
+  g:(p,c)=>{const id=need(p.collid,'Collection ID').toUpperCase();if(!/^[A-Z0-9]{8}$/.test(id))throw new Error('Collection ID is 8 characters, e.g. ABC00012');
+   return '$ns = '+sq('root\\SMS\\site_'+(clean(p.site)||'ABC'))+'\n$coll = Get-CimInstance -ComputerName '+sq(p.prov||'sccm01.contoso.local')+' -Namespace $ns -ClassName SMS_Collection -Filter '+sq('CollectionID = "'+id+'"')+'\nif (-not $coll) { throw "Collection not found" }\nInvoke-CimMethod -InputObject $coll -MethodName RequestRefresh -Arguments @{ IncludeSubCollections = $false }'}},
+ cimHwInv:{label:'Action: trigger hardware inventory on a client (Invoke-CimMethod)',uses:['comp'],d:'Asks one client to run its normal hardware inventory cycle.',
+  g:(p,c)=>'$computer = '+sq(need(p.comp,'Computer name'))+'\nInvoke-CimMethod -ComputerName $computer -Namespace root\\ccm -ClassName SMS_Client -MethodName TriggerSchedule -Arguments @{ sScheduleID = \'{00000000-0000-0000-0000-000000000001}\' }'},
+ sqlSw:{label:'SQL: installed software by name (v_R_System, v_GS_ADD_REMOVE_PROGRAMS)',uses:['sw','sql','db'],d:'Software inventory, 32-bit and 64-bit entries combined.',
+  g:(p,c)=>{const n=sqlq(need(p.sw,'Software name'));return sqlWrap(p,c,'SELECT s.Name0 AS ComputerName, a.DisplayName0 AS Software, a.Version0 AS Version, a.Publisher0 AS Publisher, a.InstallDate0 AS InstallDate\nFROM v_R_System s\nJOIN v_GS_ADD_REMOVE_PROGRAMS a ON a.ResourceID = s.ResourceID\nWHERE a.DisplayName0 LIKE \'%'+n+'%\'\nUNION\nSELECT s.Name0, a.DisplayName0, a.Version0, a.Publisher0, a.InstallDate0\nFROM v_R_System s\nJOIN v_GS_ADD_REMOVE_PROGRAMS_64 a ON a.ResourceID = s.ResourceID\nWHERE a.DisplayName0 LIKE \'%'+n+'%\'\nORDER BY ComputerName')}},
+ sqlOs:{label:'SQL: device count by OS and build (v_R_System)',uses:['sql','db'],d:'How many devices run each OS build.',
+  g:(p,c)=>sqlWrap(p,c,'SELECT Operating_System_Name_and0 AS OperatingSystem, Build01 AS Build, COUNT(*) AS Devices\nFROM v_R_System\nWHERE Client0 = 1 AND Obsolete0 = 0\nGROUP BY Operating_System_Name_and0, Build01\nORDER BY Devices DESC')},
+ sqlHw:{label:'SQL: hardware summary (manufacturer, model, RAM, C: free space)',uses:['sql','db'],d:'One row per device from hardware inventory.',
+  g:(p,c)=>sqlWrap(p,c,'SELECT s.Name0 AS ComputerName, cs.Manufacturer0 AS Manufacturer, cs.Model0 AS Model,\n  mem.TotalPhysicalMemory0 / 1048576 AS RAM_GB, ld.Size0 / 1024 AS C_Size_GB, ld.FreeSpace0 / 1024 AS C_Free_GB\nFROM v_R_System s\nLEFT JOIN v_GS_COMPUTER_SYSTEM cs ON cs.ResourceID = s.ResourceID\nLEFT JOIN v_GS_X86_PC_MEMORY mem ON mem.ResourceID = s.ResourceID\nLEFT JOIN v_GS_LOGICAL_DISK ld ON ld.ResourceID = s.ResourceID AND ld.DeviceID0 = \'C:\'\nWHERE s.Client0 = 1\nORDER BY s.Name0')},
+ sqlInactive:{label:'SQL: inactive clients (v_R_System, v_CH_ClientSummary)',uses:['days','sql','db'],d:'Clients with no activity for N days.',
+  g:(p,c)=>sqlWrap(p,c,'SELECT s.Name0 AS ComputerName, s.Client_Version0 AS ClientVersion, s.Operating_System_Name_and0 AS OperatingSystem, cs.LastActiveTime\nFROM v_R_System s\nJOIN v_CH_ClientSummary cs ON cs.ResourceID = s.ResourceID\nWHERE s.Client0 = 1 AND cs.LastActiveTime < DATEADD(day, -'+num(p.days,'Days',0)+', GETDATE())\nORDER BY cs.LastActiveTime')},
+ igAll:{label:'Intune: all managed devices (Microsoft Graph)',uses:[],d:'Name, OS, compliance, last sync, user.',
+  g:(p,c)=>graph()+'\nGet-MgDeviceManagementManagedDevice -All'+exp(p,c,0,'DeviceName,OperatingSystem,OsVersion,ComplianceState,ManagementAgent,LastSyncDateTime,UserPrincipalName,Manufacturer,Model,SerialNumber')},
+ igNon:{label:'Intune: non-compliant devices (Microsoft Graph)',uses:[],d:'Devices whose compliance state is not "compliant".',
+  g:(p,c)=>graph()+'\nGet-MgDeviceManagementManagedDevice -All | Where-Object { $_.ComplianceState -ne '+sq('compliant')+' }'+exp(p,c,0,'DeviceName,OperatingSystem,OsVersion,ComplianceState,LastSyncDateTime,UserPrincipalName')},
+ igStale:{label:'Intune: devices not synced in N days (Microsoft Graph)',uses:['days'],d:'Candidates for cleanup review (nothing is deleted).',
+  g:(p,c)=>graph()+'\n$cutoff = (Get-Date).AddDays(-'+num(p.days,'Days',0)+')\nGet-MgDeviceManagementManagedDevice -All | Where-Object { $_.LastSyncDateTime -lt $cutoff }'+exp(p,c,0,'DeviceName,OperatingSystem,OsVersion,LastSyncDateTime,UserPrincipalName')},
+ igApp:{label:'Intune: discovered apps matching a name (Microsoft Graph)',uses:['sw'],d:'Detected apps and how many devices have them.',
+  g:(p,c)=>graph()+'\nGet-MgDeviceManagementDetectedApp -All | Where-Object { $_.DisplayName -like '+sq('*'+need(p.sw,'Software name')+'*')+' }'+exp(p,c,0,'DisplayName,Version,Publisher,DeviceCount')}
+};
+function graph(){return "# Requires: Install-Module Microsoft.Graph.DeviceManagement (read-only scope below)\nConnect-MgGraph -Scopes 'DeviceManagementManagedDevices.Read.All','DeviceManagementApps.Read.All' -NoWelcome"}
+const PARAMS={days:{l:'Days',d:'30'},coll:{l:'Collection name',d:'All Systems'},collid:{l:'Collection ID',d:'ABC00012'},sw:{l:'Software name contains',d:'Google Chrome'},comp:{l:'Computer name',d:'PC001'},sql:{l:'SQL server (site DB)',d:'sql01.contoso.local'},db:{l:'Site database',d:'CM_ABC'}};
+function genReport(id,p,csv){return REPORTS[id].g(p,csv)}
+
+/* ---------- Detection script ---------- */
+const noNL=s=>clean(s).replace(/[\u2018\u2019]/g,"'");
+function genDetect(o){
+ const k=o.kind,label=clean(o.label)||'Application',L=[],B=[];
+ const asc=x=>clean(x).replace(/[\u2018\u2019]/g,"'").replace(/[^\x20-\x7E]/g,'?');
+ const ok=(m,ind)=>(ind||'')+"Write-Output "+sq(asc(m))+"\n"+(ind||'')+"exit 0";
+ L.push('# Detection script: '+asc(label));
+ L.push('# Detected = exit code 0 AND text written to STDOUT. Anything else = not detected.');
+ L.push("$ErrorActionPreference = 'Stop'");
+ if(o.relaunch&&(k==='file'||k==='registry')){
+  L.push('if ($env:PROCESSOR_ARCHITEW6432 -eq \'AMD64\') {');
+  L.push('    & "$env:WINDIR\\SysNative\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath');
+  L.push('    exit $LASTEXITCODE');
+  L.push('}');
+ }
+ if(k==='registry'){
+  const hives={LocalMachine:'HKLM',CurrentUser:'HKCU',ClassesRoot:'HKCR',Users:'HKU'};
+  if(!hives[o.hive])throw new Error('bad hive');
+  const view=o.view==='Registry32'?'Registry32':'Registry64';
+  const path=need(o.path,'Key path').replace(/^(HKLM|HKCU|HKCR|HKU|HKEY_[A-Z_]+)[:\\]*/i,'').replace(/^\\+/,'');
+  if(!path)throw new Error('Key path is required');
+  const name=clean(o.name),mode=o.mode;
+  B.push('$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::'+o.hive+', [Microsoft.Win32.RegistryView]::'+view+')');
+  B.push('$key = $base.OpenSubKey('+sq(path)+')');
+  B.push('if ($null -eq $key) { exit 1 }');
+  if(!name){B.push(ok('Detected: '+label+' (registry key '+hives[o.hive]+'\\'+path+' exists)'))}
+  else{
+   B.push('$value = $key.GetValue('+sq(name)+', $null)');
+   B.push('if ($null -eq $value) { exit 1 }');
+   if(mode==='equals'){B.push('if ("$value" -eq '+sq(need(o.exp,'Expected value'))+') {');B.push(ok('Detected: '+label+' ('+name+' = expected value)','    '));B.push('}')}
+   else if(mode==='version'){const e=need(o.exp,'Expected version');if(!/^\d+(\.\d+){1,3}$/.test(e))throw new Error('Expected version must look like 1.2.3');
+    B.push('if ([version]"$value" -ge [version]'+sq(e)+') {');B.push(ok('Detected: '+label+' ('+name+' >= '+e+')','    '));B.push('}')}
+   else B.push(ok('Detected: '+label+' (registry value '+name+' exists)'));
+  }
+  B.push('exit 1');
+ }else if(k==='file'){
+  const path=need(o.path,'Path'),leaf=o.type!=='Container';
+  B.push('$path = [Environment]::ExpandEnvironmentVariables('+sq(path)+')');
+  B.push('if (-not (Test-Path -LiteralPath $path -PathType '+(leaf?'Leaf':'Container')+')) { exit 1 }');
+  const v=clean(o.ver);
+  if(v&&leaf){if(!/^\d+(\.\d+){1,3}$/.test(v))throw new Error('Minimum file version must look like 1.2.3.4');
+   B.push('$ver = (Get-Item -LiteralPath $path).VersionInfo.FileVersionRaw');
+   B.push('if ($null -eq $ver -or $ver -lt [version]'+sq(v)+') { exit 1 }');
+   B.push(ok('Detected: '+label+' (file version >= '+v+')'));
+  }else B.push(ok('Detected: '+label+' ('+(leaf?'file':'folder')+' exists)'));
+ }else if(k==='msi'){
+  let g=need(o.code,'Product code').replace(/^\{|\}$/g,'');
+  if(!/^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/.test(g))throw new Error('Product code must be a GUID like {12345678-1234-1234-1234-123456789ABC}');
+  g='{'+g.toUpperCase()+'}';
+  const v=clean(o.mver);
+  if(v&&!/^\d+(\.\d+){1,3}$/.test(v))throw new Error('Minimum version must look like 1.2.3');
+  B.push('$code = '+sq(g));
+  B.push("foreach ($view in 'Registry64', 'Registry32') {");
+  B.push('    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]$view)');
+  B.push("    $key = $base.OpenSubKey('SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + $code)");
+  B.push('    if ($null -eq $key) { continue }');
+  if(v){B.push("    $dv = $key.GetValue('DisplayVersion', $null)");
+   B.push('    if ($null -ne $dv -and [version]"$dv" -ge [version]'+sq(v)+') {');
+   B.push(ok('Detected: '+label+' (MSI '+g+' version >= '+v+')','        '));B.push('    }')}
+  else B.push(ok('Detected: '+label+' (MSI '+g+' installed)','    '));
+  B.push('}');B.push('exit 1');
+ }else if(k==='service'){
+  const n=need(o.name,'Service name');
+  B.push('$svc = Get-Service -Name '+sq(n)+' -ErrorAction Stop');
+  if(o.state==='any')B.push(ok('Detected: '+label+' (service '+n+' is installed)'));
+  else{B.push("if ($svc.Status -ne 'Running') { exit 1 }");B.push(ok('Detected: '+label+' (service '+n+' is running)'))}
+ }else throw new Error('Unknown detection type');
+ L.push('try {');B.forEach(x=>L.push(x.split('\n').map(s=>s?'    '+s:s).join('\n')));
+ L.push('} catch {');L.push('    exit 1');L.push('}');
+ return L.join('\n')+'\n';
+}
+
+/* ---------- UI ---------- */
+if(typeof document!=='undefined'){
+const copy=(t,b)=>{const done=()=>{const o=b.textContent;b.textContent='Copied!';setTimeout(()=>b.textContent=o,1200)};
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>fb());else fb();
+ function fb(){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(e){}a.remove()}};
+const download=(t,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+t.replace(/\n/g,'\r\n')],{type:'text/plain'}));a.download=n;a.click()};
+function fieldEl(f,val,on){const w=document.createElement('div');const l=document.createElement('label');l.textContent=f.l;w.appendChild(l);
+ let e;if(f.s){e=document.createElement('select');f.s.forEach(o=>{const op=document.createElement('option');op.value=o[0];op.textContent=o[1];e.appendChild(op)})}else{e=document.createElement('input')}
+ e.value=val;e.addEventListener('input',()=>on(e.value));e.addEventListener('change',()=>on(e.value));w.appendChild(e);return w}
+function curDefs(){return $('ckind').value==='user'?USR:DEV}
+function renderRows(){
+ const host=$('rows'),defs=curDefs();host.innerHTML='';
+ rows.forEach((r,i)=>{const d=document.createElement('div');d.className='row';
+  const sel=document.createElement('select');Object.keys(defs).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=defs[k].label;sel.appendChild(o)});sel.value=r._;
+  sel.onchange=()=>{rows[i]=defaults(defs,sel.value);renderRows();build()};
+  const fl=document.createElement('div');fl.className='flds';
+  defs[r._].f.forEach(f=>{if(r[f.k]==null)r[f.k]=f.d!=null?f.d:'';fl.appendChild(fieldEl(f,r[f.k],v=>{r[f.k]=v;build()}))});
+  const nt=document.createElement('div');nt.className='not';const cb=document.createElement('input');cb.type='checkbox';cb.id='neg'+i;cb.checked=!!r.neg;cb.onchange=()=>{r.neg=cb.checked;build()};
+  const nl=document.createElement('label');nl.htmlFor=cb.id;nl.textContent='NOT';nt.appendChild(cb);nt.appendChild(nl);
+  const rm=document.createElement('button');rm.type='button';rm.className='sec';rm.textContent='Remove';rm.onclick=()=>{rows.splice(i,1);renderRows();build()};
+  d.appendChild(sel);d.appendChild(fl);d.appendChild(nt);d.appendChild(rm);host.appendChild(d)})}
+function loadPresets(){const k=$('ckind').value;$('cpreset').innerHTML='';PRESETS[k].forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=p[0];$('cpreset').appendChild(o)});applyPreset()}
+function applyPreset(){const k=$('ckind').value,defs=curDefs(),p=PRESETS[k][+$('cpreset').value||0];
+ rows=p[2].map(r=>Object.assign(defaults(defs,r._),r));$('cjoin').value=p[1];
+ $('cname').value=(k==='user'?'Test - ':'Test - ')+(+$('cpreset').value?p[0]:'My collection');
+ $('climit').value=k==='user'?'All Users':'All Systems';renderRows();build()}
+function gcheck(){const s=clean($('site').value);$('gmsg').textContent=s&&!/^[A-Za-z0-9]{3}$/.test(s)?'Site code should be 3 letters/digits.':'';}
+function build(){
+ gcheck();const k=$('ckind').value;
+ const r=genWql(k,$('cjoin').value,rows);$('wqlOut').textContent=r.q;$('wmsg').textContent=r.errs.join(' | ');
+ $('wqlPs').textContent=genCollPs(k,r.q,$('cname').value||'New collection',$('climit').value||(k==='user'?'All Users':'All Systems'),$('site').value,$('prov').value);
+ buildReport();buildDet();
+}
+// reports
+const RP={};
+function initReports(){const s=$('rtype');Object.keys(REPORTS).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=REPORTS[k].label;s.appendChild(o)});
+ const h=$('rparams');Object.keys(PARAMS).forEach(k=>{const w=document.createElement('div');w.id='rp_'+k;const l=document.createElement('label');l.textContent=PARAMS[k].l;const i=document.createElement('input');i.value=PARAMS[k].d;RP[k]=i;i.oninput=buildReport;w.appendChild(l);w.appendChild(i);h.appendChild(w)});
+ const wc=document.createElement('div');wc.id='rp_csv';wc.innerHTML='<label>CSV path</label>';const ci=document.createElement('input');ci.value='C:\\Temp\\report.csv';RP.csv=ci;ci.oninput=buildReport;wc.appendChild(ci);h.appendChild(wc);
+ s.onchange=buildReport;$('rcsv').onchange=buildReport}
+function buildReport(){
+ const id=$('rtype').value,R=REPORTS[id];$('rdesc').textContent=R.d;
+ Object.keys(PARAMS).forEach(k=>$('rp_'+k).hidden=R.uses.indexOf(k)<0);$('rp_csv').hidden=!$('rcsv').checked;
+ const p={site:$('site').value,prov:$('prov').value};Object.keys(RP).forEach(k=>p[k]=RP[k].value);
+ try{$('repOut').textContent=R.g(p,$('rcsv').checked)+'\n'}catch(e){$('repOut').textContent='# '+e.message}
+}
+// detection
+const DK=['registry','file','msi','service'];
+function detOpts(){return {kind:$('dkind').value,label:$('dlabel').value,hive:$('rhive').value,view:$('rview').value,path:$('rpath').value,name:$('rname').value,mode:$('rmode').value,exp:$('rexp').value,
+ type:$('ftype').value,ver:$('fver').value,code:$('mcode').value,mver:$('mver').value,state:$('sstate').value,relaunch:$('drelaunch').checked,
+ ...($('dkind').value==='file'?{path:$('fpath').value}:{}),...($('dkind').value==='service'?{name:$('sname').value}:{})}}
+function buildDet(){
+ DK.forEach(k=>document.querySelector('.k-'+k).hidden=($('dkind').value!==k));
+ $('rexp').disabled=$('rmode').value==='exists';
+ try{$('detOut').textContent=genDetect(detOpts());$('dmsg').textContent=''}catch(e){$('dmsg').textContent=e.message;$('detOut').textContent=''}
+}
+// tabs
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>{x.setAttribute('aria-selected',x===b?'true':'false');$(x.dataset.tab).hidden=x!==b})});
+$('addRow').onclick=()=>{const defs=curDefs();rows.push(defaults(defs,Object.keys(defs)[0]));renderRows();build()};
+$('ckind').onchange=loadPresets;$('cpreset').onchange=applyPreset;$('cjoin').onchange=build;
+['cname','climit','site','prov'].forEach(i=>$(i).oninput=build);
+['dkind','dlabel','rhive','rview','rpath','rname','rmode','rexp','fpath','ftype','fver','mcode','mver','sname','sstate','drelaunch'].forEach(i=>{$(i).oninput=buildDet;$(i).onchange=buildDet});
+$('wqlCopy').onclick=e=>copy($('wqlOut').textContent,e.target);
+$('wqlPsCopy').onclick=e=>copy($('wqlPs').textContent,e.target);
+$('repCopy').onclick=e=>copy($('repOut').textContent,e.target);
+$('detCopy').onclick=e=>copy($('detOut').textContent,e.target);
+$('repDl').onclick=()=>download($('repOut').textContent,'report.ps1');
+$('detDl').onclick=()=>download($('detOut').textContent,'detect.ps1');
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+initReports();loadPresets();
+$('cpreset').value=1;applyPreset();
+}
+</script></body></html>
