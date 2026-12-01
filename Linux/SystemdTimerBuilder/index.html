@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>systemd Timer and Service Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warn:#b42318;--warnbg:#fef3f2}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warn:#fda29b;--warnbg:#2a1210;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+h2{font-size:1.1rem;margin:1.6rem 0 .2rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.days{display:flex;flex-wrap:wrap;gap:.4rem .9rem;margin-top:.3rem}
+.days label,.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+.days input,.chk input{width:auto}
+.chk{margin-top:.5rem}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;font:.88rem/1.45 ui-monospace,Menlo,Consolas,monospace;margin:.3rem 0}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444;font-weight:600}
+.warn{border:1px solid var(--warn);background:var(--warnbg);color:var(--warn);border-radius:8px;padding:.6rem .9rem;margin:.4rem 0}
+.warn button{background:var(--warn);color:var(--bg)}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>systemd Timer and Service Builder</h1>
+<p class="hint">Fill in the job, then copy the install command at the bottom and paste it into a Linux shell. It writes a <code>.service</code> and a <code>.timer</code> unit and enables the timer. Everything runs in your browser; nothing is sent anywhere.</p>
+
+<div class="grid">
+<div><label for="scope">Scope</label>
+<select id="scope"><option value="system">System (/etc/systemd/system, uses sudo)</option><option value="user">User (~/.config/systemd/user, --user)</option></select></div>
+<div><label for="name">Unit name (no .service/.timer)</label><input id="name" value="my-backup" autocomplete="off" spellcheck="false"></div>
+</div>
+<label for="desc">Description</label>
+<input id="desc" value="Nightly backup job">
+
+<label for="cmdmode">Command style</label>
+<select id="cmdmode">
+<option value="direct">Direct: systemd runs the program itself (no shell). Absolute path required</option>
+<option value="shell">Shell: wrap in /bin/bash -c (pipes, &amp;&amp;, redirects, $VARS, multiple lines)</option>
+</select>
+<label for="cmd">Command (ExecStart)</label>
+<textarea id="cmd" rows="3" spellcheck="false">/usr/local/bin/backup.sh --target "/mnt/my backups"</textarea>
+<p class="hint" id="cmdhint"></p>
+
+<div class="grid">
+<div><label for="user">Run as user (optional, system scope only)</label><input id="user" placeholder="e.g. backup" autocomplete="off" spellcheck="false"></div>
+<div><label for="wd">Working directory (optional)</label><input id="wd" placeholder="e.g. /var/lib/backup" autocomplete="off" spellcheck="false"></div>
+</div>
+
+<label for="sched">Schedule</label>
+<select id="sched">
+<option value="hourly">Hourly (OnCalendar=hourly)</option>
+<option value="daily" selected>Daily at a time</option>
+<option value="weekdays">Weekdays (Mon-Fri) at a time</option>
+<option value="weekly">Weekly on chosen days at a time</option>
+<option value="monthly">Monthly on a day at a time</option>
+<option value="every">Every N minutes/hours (OnBootSec + OnUnitActiveSec)</option>
+<option value="boot">Once, a while after boot (OnBootSec)</option>
+<option value="custom">Custom OnCalendar expression</option>
+</select>
+<div class="grid">
+<div id="timeBox"><label for="time">Time (24h, server local time)</label><input id="time" type="time" value="02:30"></div>
+<div id="domBox"><label for="dom">Day of month</label><input id="dom" type="number" min="1" max="31" value="1"></div>
+<div id="nBox"><label for="n">Amount</label><input id="n" type="number" min="1" value="15"></div>
+<div id="unitBox"><label for="unit">Unit</label><select id="unit"><option value="s">seconds</option><option value="min" selected>minutes</option><option value="h">hours</option></select></div>
+</div>
+<div id="daysBox"><label>Days</label><div class="days" id="days"></div></div>
+<div id="customBox"><label for="custom">OnCalendar expression</label><input id="custom" value="*-*-* 02:30:00" spellcheck="false">
+<p class="hint">Check it first with <code>systemd-analyze calendar '<i>expression</i>'</code>; the exact command is shown below.</p></div>
+
+<div class="chk"><input type="checkbox" id="persist" checked><label for="persist">Persistent=true (run once at next start if a calendar run was missed while the machine was off; calendar schedules only)</label></div>
+<div class="grid">
+<div><label for="rnd">RandomizedDelaySec (optional)</label><input id="rnd" type="number" min="0" placeholder="blank = none"></div>
+<div><label for="rndu">Delay unit</label><select id="rndu"><option value="s">seconds</option><option value="min" selected>minutes</option><option value="h">hours</option></select></div>
+</div>
+<div class="chk"><input type="checkbox" id="guard" checked><label for="guard">Refuse to overwrite existing unit files with the same name</label></div>
+
+<p class="err" id="msg"></p>
+<p class="hint" id="notes"></p>
+
+<h2>Generated <code id="n1"></code></h2>
+<pre id="svc"></pre>
+<h2>Generated <code id="n2"></code></h2>
+<pre id="tmr"></pre>
+
+<h2>Check commands</h2>
+<p class="hint">Read-only, except the "run now" line, which executes your command once.</p>
+<pre id="chk"></pre>
+<button id="copyChk" type="button">Copy check commands</button>
+
+<h2>Removal (separate, destructive)</h2>
+<div class="warn"><strong>Warning:</strong> this stops and disables the timer and deletes both unit files. Do not run it unless you want the job gone.</div>
+<pre id="rm"></pre>
+<button id="copyRm" type="button">Copy removal command</button>
+
+<h2>Install command</h2>
+<p class="hint">One bash command. It writes both unit files (quoted heredocs, so nothing in them is expanded by your shell), runs <code>daemon-reload</code>, then <code>enable --now</code> on the timer.</p>
+<pre id="out"></pre>
+<button id="copy" type="button">Copy install command</button><span class="hint" id="copied" role="status"></span>
+
+<script>
+'use strict';
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const sq=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";   // POSIX single-quote
+const pct=s=>s.replace(/%/g,'%%');                       // systemd specifier escape
+const NAME_RE=/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const USER_RE=/^([A-Za-z_][A-Za-z0-9_-]*\$?|[0-9]+)$/;
+
+// True if systemd's ExecStart word splitting would see an unclosed ' or " (backslash escapes the next char).
+function unbalancedQuotes(str){
+  let q=null;
+  for(let i=0;i<str.length;i++){
+    const c=str[i];
+    if(c==='\\'){i++;continue}
+    if(q){if(c===q)q=null}
+    else if(c==="'"||c==='"')q=c;
+  }
+  return q!==null;
+}
+// Light, non-blocking sanity check of an OnCalendar expression. Returns true when it looks plausible.
+// This is NOT the real parser: systemd-analyze calendar is the authority.
+function calendarLooksOk(expr){
+  const e=expr.trim();
+  if(/^(minutely|hourly|daily|weekly|monthly|quarterly|semi-annually|semiannually|yearly|annually)$/i.test(e))return true;
+  const wd='(mon|tue|wed|thu|fri|sat|sun)[a-z]*';
+  const toks=e.split(/\s+/);
+  for(const t of toks){
+    const rest=t.replace(new RegExp(wd,'ig'),'');
+    if(/^[0-9*\/:.,~\-+]*$/.test(rest)&&/[0-9*A-Za-z]/.test(t))continue; // dates, times, weekday lists
+    if(/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+)+$/.test(t))continue;               // Area/City timezone
+    if(/^[A-Z]{1,5}$/.test(t))continue;                                      // UTC, CET, Z ...
+    return false;
+  }
+  return /[0-9*]/.test(e)||/^(mon|tue|wed|thu|fri|sat|sun)/i.test(e);
+}
+
+function pickDelim(base,body){let d=base;while(body.includes(d))d+='_X';return d}
+
+// Pure generator: cfg -> {errors, notes, serviceName, timerName, service, timer, install, check, remove}
+function generate(cfg){
+  const errors=[],notes=[];
+  const scope=cfg.scope==='user'?'user':'system';
+  const name=(cfg.name||'').trim();
+  if(!name)errors.push('Unit name is required.');
+  else if(!NAME_RE.test(name))errors.push('Unit name may contain only letters, digits, dash, underscore and dot, and must not start with a dash or dot.');
+  else if(name.length>200)errors.push('Unit name is too long.');
+  else if(/\.(service|timer)$/.test(name))errors.push('Leave off the .service/.timer suffix; it is added for you.');
+
+  const desc=(cfg.desc||'').trim();
+  if(/[\r\n]/.test(desc))errors.push('Description must be a single line.');
+
+  // ---- ExecStart
+  let cmd=(cfg.cmd||'').replace(/\r\n?/g,'\n').trim();
+  let execLine='';
+  if(!cmd)errors.push('Command is required.');
+  else if(cfg.cmdmode==='shell'){
+    const q=cmd.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\$/g,'$$$$').replace(/%/g,'%%').replace(/\n/g,'\\n');
+    execLine='ExecStart=/bin/bash -c "'+q+'"';
+  }else{
+    if(cmd.includes('\n'))errors.push('Direct style takes one line. Switch to Shell style for several lines.');
+    else if(/\\$/.test(cmd))errors.push('Command must not end with a backslash (systemd would treat it as a line continuation).');
+    else if(!/^[@\-:+!]*\//.test(cmd))errors.push('Direct style needs an absolute program path (starting with /). Use Shell style for anything else.');
+    else if(unbalancedQuotes(cmd))errors.push('Unbalanced quote in the command: systemd rejects an unclosed \' or " in Direct style. Close the quote, escape it with a backslash (\\\'), or switch to Shell style.');
+    else{
+      execLine='ExecStart='+pct(cmd);
+      if(/[|&;<>*?]|\$\(|`/.test(cmd))notes.push('Direct style does not use a shell: pipes, redirects, globs and command substitution will be passed to the program as plain text. Choose Shell style if you need them.');
+    }
+  }
+
+  // ---- user / workdir
+  const user=(cfg.user||'').trim(),wd=(cfg.wd||'').trim();
+  let userLine='';
+  if(user){
+    if(scope==='user')notes.push('User= is ignored: user-scope units already run as you.');
+    else if(!USER_RE.test(user))errors.push('User must be a valid account name (letters, digits, dash, underscore) or a numeric UID.');
+    else userLine='User='+user;
+  }
+  let wdLine='';
+  if(wd){
+    if(/[\r\n]/.test(wd))errors.push('Working directory must be a single line.');
+    else if(wd==='~'||/^\//.test(wd))wdLine='WorkingDirectory='+pct(wd);
+    else if(/^~/.test(wd))errors.push('systemd does not expand "'+wd+'" in WorkingDirectory=. Use an absolute path (for example /home/you/work), or just ~ for the home directory.');
+    else errors.push('Working directory must be an absolute path starting with /, or just ~ for the home directory.');
+  }
+
+  // ---- schedule
+  const tl=[];let calendar=null,calExpr='';
+  const time=/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.time||'')?cfg.time:null;
+  const needTime=['daily','weekdays','weekly','monthly'].includes(cfg.sched);
+  if(needTime&&!time)errors.push('Pick a valid time (HH:MM).');
+  const unitMap={s:'s',min:'min',h:'h'};
+  const nInt=parseInt(cfg.n,10);
+  switch(cfg.sched){
+    case 'hourly':calExpr='hourly';break;
+    case 'daily':calExpr='*-*-* '+time+':00';break;
+    case 'weekdays':calExpr='Mon..Fri *-*-* '+time+':00';break;
+    case 'weekly':{
+      const ds=DAYS.filter(d=>(cfg.days||[]).includes(d));
+      if(!ds.length)errors.push('Pick at least one day.');
+      calExpr=ds.join(',')+' *-*-* '+time+':00';break;}
+    case 'monthly':{
+      const dm=parseInt(cfg.dom,10);
+      if(!(dm>=1&&dm<=31))errors.push('Day of month must be 1-31.');
+      calExpr='*-*-'+String(dm).padStart(2,'0')+' '+time+':00';break;}
+    case 'custom':{
+      calExpr=(cfg.custom||'').trim();
+      if(!calExpr)errors.push('Enter an OnCalendar expression.');
+      else if(/[\r\n]/.test(calExpr))errors.push('OnCalendar must be a single line.');
+      else{
+        if(!calendarLooksOk(calExpr))notes.push('Warning: "'+calExpr+'" does not look like a valid OnCalendar expression, and systemd will refuse a timer with a bad one. Check it with: systemd-analyze calendar \'<expression>\'');
+        if(calExpr.includes('%'))notes.push('Note: % is written as %% in the unit, so specifiers such as %h are not expanded in OnCalendar.');
+      }
+      break;}
+    case 'every':
+      if(!(nInt>=1))errors.push('Amount must be a whole number of 1 or more.');
+      else{const s=nInt+unitMap[cfg.unit||'min'];tl.push('OnBootSec='+s,'OnUnitActiveSec='+s);}
+      break;
+    case 'boot':
+      if(!(nInt>=1))errors.push('Amount must be a whole number of 1 or more.');
+      else tl.push('OnBootSec='+nInt+unitMap[cfg.unit||'min']);
+      break;
+    default:errors.push('Unknown schedule type.');
+  }
+  if(['hourly','daily','weekdays','weekly','monthly','custom'].includes(cfg.sched)){
+    calendar=calExpr;
+    if(calExpr)tl.push('OnCalendar='+pct(calExpr));
+    if(cfg.persist)tl.push('Persistent=true');
+  }else if(cfg.persist&&tl.length)notes.push('Persistent=true was left out: it only applies to OnCalendar schedules.');
+  if(cfg.rnd!==''&&cfg.rnd!=null){
+    const r=parseInt(cfg.rnd,10);
+    if(!(r>=0)||String(cfg.rnd).trim()!==String(r))errors.push('RandomizedDelaySec must be a whole number, 0 or more (or blank).');
+    else if(r>0)tl.push('RandomizedDelaySec='+r+unitMap[cfg.rndu||'min']);
+  }
+
+  const out={errors,notes,serviceName:name+'.service',timerName:name+'.timer'};
+  if(errors.length)return out;
+
+  const svcLines=['[Unit]','Description='+pct(desc||name),'','[Service]','Type=oneshot',execLine];
+  if(userLine)svcLines.push(userLine);
+  if(wdLine)svcLines.push(wdLine);
+  const service=svcLines.join('\n')+'\n';
+  const timer=['[Unit]','Description='+pct((desc||name)+' (timer)'),'','[Timer]',...tl,'','[Install]','WantedBy=timers.target'].join('\n')+'\n';
+
+  const sd=scope==='user'?'systemctl --user':'sudo systemctl';
+  const dir=scope==='user'?'$HOME/.config/systemd/user':'/etc/systemd/system';
+  const pS='"'+dir+'/'+name+'.service"',pT='"'+dir+'/'+name+'.timer"';
+  const dS=pickDelim('SERVICE_EOF',service),dT=pickDelim('TIMER_EOF',timer);
+  const writer=scope==='user'?'cat >':'sudo tee';
+  const sink=scope==='user'?'':' >/dev/null';
+  const pre=[];
+  if(scope==='user')pre.push('mkdir -p "$HOME/.config/systemd/user"');
+  if(cfg.guard)pre.push('{ [ ! -e '+pS+' ] && [ ! -e '+pT+' ] || { echo '+sq(name+': unit files already exist, not overwriting')+' >&2; false; }; }');
+  const chain=[...pre,
+    writer+' '+pS+sink+" <<'"+dS+"'",
+    writer+' '+pT+sink+" <<'"+dT+"'",
+    sd+' daemon-reload',
+    sd+' enable --now '+name+'.timer'];
+  // heredoc starters share the first line; bodies follow in order
+  const first=chain.slice(0,pre.length+2).join(' && ')+' && '+chain.slice(pre.length+2).join(' && ');
+  out.install=first+'\n'+service+dS+'\n'+timer+dT;
+  out.service=service;out.timer=timer;
+
+  const jc=scope==='user'?'journalctl --user':'journalctl';
+  const ver=scope==='user'?'systemd-analyze --user verify':'systemd-analyze verify';
+  const lines=[];
+  if(calendar)lines.push('systemd-analyze calendar '+sq(calendar)+'   # preview next run times');
+  lines.push(ver+' '+pS+' '+pT,
+    sd+' list-timers --all '+name+'.timer',
+    sd+' status '+name+'.timer '+name+'.service --no-pager',
+    jc+' -u '+name+'.service -n 50 --no-pager',
+    '# Run the job once right now (executes your command):',
+    sd+' start '+name+'.service');
+  out.check=lines.join('\n');
+  out.remove=[sd+' disable --now '+name+'.timer',
+    '&& '+(scope==='user'?'':'sudo ')+'rm -f '+pS+' '+pT,
+    '&& '+sd+' daemon-reload'].join(' ');
+  if(scope==='user')notes.push('User scope: timers only run while your user manager is running. Run "loginctl enable-linger $USER" if they must run while you are logged out.');
+  out.scope=scope;
+  return out;
+}
+
+if(typeof module!=='undefined')module.exports={generate};
+
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id);
+DAYS.forEach(d=>{const s=document.createElement('span');
+  const i=document.createElement('input');i.type='checkbox';i.className='d';i.id='d_'+d;i.value=d;
+  if(['Mon','Fri'].includes(d))i.checked=true;
+  const l=document.createElement('label');l.htmlFor=i.id;l.textContent=d;s.append(i,l);$('days').appendChild(s)});
+function cfg(){return{scope:$('scope').value,name:$('name').value,desc:$('desc').value,cmdmode:$('cmdmode').value,cmd:$('cmd').value,
+  user:$('user').value,wd:$('wd').value,sched:$('sched').value,time:$('time').value,dom:$('dom').value,n:$('n').value,unit:$('unit').value,
+  days:[...document.querySelectorAll('.d:checked')].map(c=>c.value),custom:$('custom').value,persist:$('persist').checked,
+  rnd:$('rnd').value.trim(),rndu:$('rndu').value,guard:$('guard').checked}}
+function sync(){
+  const s=$('sched').value;
+  $('timeBox').hidden=!['daily','weekdays','weekly','monthly'].includes(s);
+  $('domBox').hidden=s!=='monthly';
+  $('nBox').hidden=!['every','boot'].includes(s);
+  $('unitBox').hidden=!['every','boot'].includes(s);
+  $('daysBox').hidden=s!=='weekly';
+  $('customBox').hidden=s!=='custom';
+  $('user').disabled=$('scope').value==='user';
+  $('cmdhint').textContent=$('cmdmode').value==='direct'
+    ?'systemd parses this line itself: use "double" or \'single\' quotes for arguments with spaces. A literal % is written as %% for you. $VAR is expanded by systemd and $$ gives a literal $.'
+    :'Written inside bash -c "...". Quotes, $ and % are escaped for systemd for you, so write the script exactly as you would in a shell.';
+  build();
+}
+function build(){
+  const r=generate(cfg());
+  $('msg').textContent=r.errors.join(' ');
+  $('notes').textContent=r.notes.join(' ');
+  const ok=!r.errors.length;
+  $('n1').textContent=r.serviceName;$('n2').textContent=r.timerName;
+  $('svc').textContent=ok?r.service:'';$('tmr').textContent=ok?r.timer:'';
+  $('chk').textContent=ok?r.check:'';$('rm').textContent=ok?r.remove:'';
+  $('out').textContent=ok?r.install:'Fix the problem above to generate the command.';
+  ['copy','copyChk','copyRm'].forEach(id=>$(id).disabled=!ok);
+}
+async function copyText(text,btn){
+  let done=false;
+  try{await navigator.clipboard.writeText(text);done=true}catch(e){}
+  if(!done){const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{done=document.execCommand('copy')}catch(e){}t.remove()}
+  const old=btn.textContent;btn.textContent=done?'Copied':'Copy failed: select the text manually';
+  $('copied').textContent=done?' Copied to clipboard.':'';
+  setTimeout(()=>{btn.textContent=old;$('copied').textContent=''},1800);
+}
+$('copy').onclick=()=>copyText($('out').textContent,$('copy'));
+$('copyChk').onclick=()=>copyText($('chk').textContent,$('copyChk'));
+$('copyRm').onclick=()=>copyText($('rm').textContent,$('copyRm'));
+document.querySelectorAll('input,select,textarea').forEach(e=>{e.addEventListener('input',sync);e.addEventListener('change',sync)});
+sync();
+
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('sd-theme')}catch(e){}
+if(t!=='dark'&&t!=='light')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v,save){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';if(save){try{localStorage.setItem('sd-theme',v)}catch(e){}}}
+set(t,false);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark',true)})();
+}
+</script>
+</body></html>
