@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Regex Tester</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--mark:#fde68a;--mark2:#bfdbfe;--markfg:#1b1f24}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--mark:#854d0e;--mark2:#1e3a8a;--markfg:#f3f4f6;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:1.6rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+textarea,.mono{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.92rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.5rem}
+.flags{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin-top:.3rem}
+.flags label,.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+.flags input,.chk input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:.3rem 0}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button.sm{padding:.2rem .6rem;font-size:.85rem;margin:0 .3rem 0 0}
+button.alt{background:#64748b}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0;z-index:5}
+.err{color:#ef4444;font-weight:600}
+.warn{color:#d97706;font-weight:600}
+.ok{color:#16a34a}
+#hl{background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:.5rem;white-space:pre-wrap;word-break:break-word;min-height:3rem;max-height:20rem;overflow:auto}
+mark{background:var(--mark);color:var(--markfg);border-radius:3px;padding:0 1px}
+mark.b{background:var(--mark2)}
+mark.zl{display:inline-block;width:0;padding:0;border-left:2px solid #ef4444;height:1.1em;vertical-align:text-bottom}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+td,th{border:1px solid var(--bd);padding:.25rem .5rem;text-align:left;vertical-align:top;word-break:break-all}
+th{background:var(--card)}
+.lib{max-height:16rem;overflow:auto;border:1px solid var(--bd);border-radius:6px;background:var(--card)}
+.lib div{display:flex;align-items:center;gap:.4rem;padding:.3rem .5rem;border-bottom:1px solid var(--bd)}
+.lib div:last-child{border-bottom:0}
+.lib .nm{flex:1;min-width:0}.lib .nm small{display:block;color:var(--hint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details{margin-top:.8rem}summary{cursor:pointer;font-weight:600}
+code{font-family:ui-monospace,Consolas,Menlo,monospace}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Regex Tester</h1>
+<p class="hint">Test a JavaScript regular expression, see live matches and groups, preview a replacement, then copy it as <code>/pattern/flags</code>, PowerShell, bash <code>grep</code> or Python. Runs only in your browser; nothing is uploaded.</p>
+
+<div class="grid" style="grid-template-columns:3fr 1fr">
+<div><label for="pat">Pattern</label><input id="pat" class="mono" spellcheck="false" autocomplete="off" value="\b(?&lt;user&gt;[\w.+-]+)@(?&lt;domain&gt;[\w-]+(?:\.[\w-]+)+)\b"></div>
+<div><label for="flagtxt">Flags</label><input id="flagtxt" class="mono" spellcheck="false" autocomplete="off" value="g"></div>
+</div>
+<div class="flags" id="flags"></div>
+<details><summary>Explain flags</summary>
+<table><tr><th>Flag</th><th>Name</th><th>Meaning</th></tr>
+<tr><td><code>g</code></td><td>global</td><td>Find all matches, not just the first.</td></tr>
+<tr><td><code>i</code></td><td>ignore case</td><td><code>a</code> also matches <code>A</code>.</td></tr>
+<tr><td><code>m</code></td><td>multiline</td><td><code>^</code> and <code>$</code> match at each line start and end.</td></tr>
+<tr><td><code>s</code></td><td>dotAll</td><td><code>.</code> also matches newline characters.</td></tr>
+<tr><td><code>u</code></td><td>unicode</td><td>Full Unicode matching; enables <code>\p{L}</code> and stricter syntax.</td></tr>
+<tr><td><code>y</code></td><td>sticky</td><td>Match only at the position where the last match ended.</td></tr>
+<tr><td><code>d</code></td><td>indices</td><td>Records start/end positions of groups (no visible change here).</td></tr>
+</table>
+<p class="hint">PowerShell and bash do not have <code>g</code>, <code>u</code>, <code>y</code> or <code>d</code>; the snippets translate <code>i</code>, <code>m</code> and <code>s</code> only.</p></details>
+<p id="perr" class="err"></p>
+<p id="pwarn" class="warn"></p>
+<div class="chk" id="riskBox" hidden><input type="checkbox" id="runRisky"><label for="runRisky">Run this risky pattern anyway (may freeze this tab; only needed when your browser cannot run matching in the background)</label></div>
+
+<label for="txt">Test text</label>
+<textarea id="txt" rows="7" spellcheck="false">Contact: jane.doe@example.com, helpdesk+it@corp.example.org
+Bad: not-an-email@, @nobody.example
+Server 192.0.2.10 and 198.51.100.7 reported event ID 4625</textarea>
+
+<h2>Highlighted matches <span id="stat" class="hint"></span></h2>
+<div id="hl" class="mono" aria-live="polite"></div>
+
+<h2>Match list</h2>
+<div id="mlist"></div>
+
+<h2>Replace preview</h2>
+<label for="rep">Replacement (<code>$1</code>, <code>$&lt;name&gt;</code>, <code>$&amp;</code> work)</label>
+<input id="rep" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. $&lt;user&gt; at $&lt;domain&gt;">
+<pre id="repout"></pre>
+
+<h2>Copy as code</h2>
+<p class="hint">Snippets use your pattern and flags. Replace the sample text or file name with your own.</p>
+<div id="outs"></div>
+<button id="copyAll">Copy all snippets</button>
+
+<h2>Pattern library</h2>
+<div class="grid">
+<div><label for="libname">Save current pattern as</label><input id="libname" placeholder="Name, e.g. Printer hostname"></div>
+<div style="align-self:end"><button id="libsave" type="button">Save pattern</button></div>
+</div>
+<p class="hint" id="libmsg"></p>
+<label for="libfilter">Filter</label>
+<input id="libfilter" placeholder="Type to filter (email, ip, guid...)">
+<div class="lib" id="lib" style="margin-top:.5rem"></div>
+<p class="hint">Built-in patterns cannot be deleted. Your saved patterns are kept in this browser (localStorage). Loading a pattern also loads its sample text.</p>
+<button id="libexport" type="button" class="alt">Export my patterns (JSON)</button>
+<label for="libimp">Import JSON (paste, or choose a file)</label>
+<textarea id="libimp" rows="3" class="mono" placeholder='[{"name":"My pattern","pattern":"^a+$","flags":"i","sample":"aaa"}]'></textarea>
+<button id="libimport" type="button" class="alt">Import pasted JSON</button>
+<input type="file" id="libfile" accept=".json,application/json" style="width:auto">
+
+<script>
+const $=id=>document.getElementById(id);
+const FLAGS=[['g','global'],['i','ignore case'],['m','multiline'],['s','dotAll'],['u','unicode'],['y','sticky'],['d','indices']];
+const BUILTIN=[
+{name:'Email address',pattern:'\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b',flags:'g',sample:'Mail jane.doe@example.com or help@corp.example.org, not jane@.'},
+{name:'IPv4 address',pattern:'\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b',flags:'g',sample:'Hosts 192.0.2.10, 198.51.100.255 and 203.0.113.5. Invalid: 300.1.1.1'},
+{name:'IPv4 CIDR',pattern:'\\b(?:\\d{1,3}\\.){3}\\d{1,3}/(?:3[0-2]|[12]?\\d)\\b',flags:'g',sample:'Subnets 192.0.2.0/24 and 198.51.100.0/25'},
+{name:'MAC address',pattern:'\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b',flags:'g',sample:'NIC 00:00:5E:00:53:AF and 00-00-5E-00-53-B0'},
+{name:'US phone number',pattern:'(?:\\+?1[-.\\s]?)?\\(?([2-9]\\d{2})\\)?[-.\\s]?([2-9]\\d{2})[-.\\s]?(\\d{4})\\b',flags:'g',sample:'Call (555) 234-5678 or 555-234-5678 or +1 555.234.5678'},
+{name:'Date YYYY-MM-DD',pattern:'\\b(?<year>\\d{4})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[12]\\d|3[01])\\b',flags:'g',sample:'Opened 2026-12-01, closed 2026-12-15. Invalid 2026-13-40.'},
+{name:'Time HH:MM:SS (24h)',pattern:'\\b(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\b',flags:'g',sample:'Logged at 09:15:42 and 23:59:59, not 24:00:00'},
+{name:'GUID / UUID',pattern:'\\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\\b',flags:'g',sample:'Id 123e4567-e89b-12d3-a456-426614174000 found'},
+{name:'URL (http/https)',pattern:'\\bhttps?://[^\\s/$.?#][^\\s]*',flags:'gi',sample:'See https://www.example.com/path?a=1 and http://intranet.example.local/wiki'},
+{name:'Windows Event ID',pattern:'\\bEvent\\s*ID[:=\\s]+(\\d{1,5})\\b',flags:'gi',sample:'Event ID: 4625 (failed logon), EventID=4624 (also matches: space is optional), Event ID 7036 (service state change)'},
+{name:'Hostname (RFC 1123, one per line)',pattern:'^(?=.{1,253}$)(?!-)[A-Za-z0-9-]{1,63}(?<!-)(?:\\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$',flags:'gm',sample:'pc-001\nsrv-app01.corp.example.com\n-bad-name\nbad_name'},
+{name:'Domain / FQDN',pattern:'\\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,}\\b',flags:'g',sample:'dc01.corp.example.com and www.example.org'},
+{name:'UPN (user@domain)',pattern:'\\b[\\w.-]+@[\\w-]+(?:\\.[\\w-]+)+\\b',flags:'g',sample:'jdoe@corp.example.com'},
+{name:'Domain\\username',pattern:'\\b([A-Za-z][\\w-]{1,14})\\\\([\\w.$-]+)',flags:'g',sample:'CORP\\jdoe logged on; EXAMPLE\\svc-backup$'},
+{name:'Windows SID',pattern:'\\bS-1-\\d+(?:-\\d+){1,14}\\b',flags:'g',sample:'SID S-1-5-21-1111111111-2222222222-3333333333-1001'},
+{name:'Windows file path (quoted or no spaces)',pattern:'"[A-Za-z]:\\\\[^"\\r\\n<>|*?]*"|\\b[A-Za-z]:\\\\(?:[^\\\\/:*?"<>|\\s,;]+\\\\)*[^\\\\/:*?"<>|\\s,;]*',flags:'g',sample:'Saved to C:\\Users\\jdoe\\Documents\\report.txt today, also "C:\\Program Files\\App\\app.exe" ran.'},
+{name:'UNC path',pattern:'\\\\\\\\[\\w.-]+\\\\[^\\s\\\\]+(?:\\\\[^\\s\\\\]+)*',flags:'g',sample:'Mapped \\\\fileserver01\\share\\team\\docs'},
+{name:'KB article number',pattern:'\\bKB\\d{6,7}\\b',flags:'gi',sample:'Installed KB5030211 and kb5031354'},
+{name:'Hex color',pattern:'#(?:[0-9a-fA-F]{3}){1,2}\\b',flags:'g',sample:'Colors #fff and #1a2b3c'},
+{name:'MD5 / SHA-256 hash',pattern:'\\b(?:[a-fA-F0-9]{64}|[a-fA-F0-9]{32})\\b',flags:'g',sample:'md5 d41d8cd98f00b204e9800998ecf8427e'},
+{name:'Log line level',pattern:'^\\[?(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2})\\]?\\s+(?<level>INFO|WARN(?:ING)?|ERROR|DEBUG)\\s+(?<msg>.*)$',flags:'gm',sample:'2026-12-01 09:00:01 INFO Service started\n2026-12-01 09:00:05 ERROR Disk almost full'},
+{name:'Blank / whitespace-only lines',pattern:'^[ \\t\\r]*$',flags:'gm',sample:'one\n\n   \ntwo'}
+];
+const LS='regex-tester-lib';
+let userLib=[];
+try{const v=JSON.parse(localStorage.getItem(LS)||'[]');if(Array.isArray(v))userLib=v.filter(okEntry)}catch(e){}
+function okEntry(e){return e&&typeof e.name==='string'&&typeof e.pattern==='string'}
+function saveLib(){try{localStorage.setItem(LS,JSON.stringify(userLib))}catch(e){$('libmsg').textContent='Could not save to browser storage.'}}
+
+// ---------- flags UI
+const flagsDiv=$('flags');
+FLAGS.forEach(([f,n])=>{const s=document.createElement('span');const i=document.createElement('input');i.type='checkbox';i.id='f_'+f;i.value=f;i.className='fl';const l=document.createElement('label');l.htmlFor=i.id;l.textContent=f+' ('+n+')';s.append(i,l);flagsDiv.appendChild(s)});
+function boxesToText(){$('flagtxt').value=FLAGS.map(x=>x[0]).filter(f=>$('f_'+f).checked).join('')}
+function textToBoxes(){const t=$('flagtxt').value;FLAGS.forEach(([f])=>$('f_'+f).checked=t.includes(f))}
+flagsDiv.onchange=()=>{boxesToText();sched()};
+$('flagtxt').oninput=()=>{textToBoxes();sched()};
+
+// ---------- risk heuristics
+function riskCheck(p){
+ const danger=[],caution=[];
+ function quant(k){ // returns {len,unbounded,optional} for a quantifier at k
+  const c=p[k];let len=0,unb=false,opt=false;
+  if(c==='*'){len=1;unb=true;opt=true}else if(c==='+'){len=1;unb=true}else if(c==='?'){len=1;opt=true}
+  else if(c==='{'){const m=/^\{(\d+)(,(\d*))?\}/.exec(p.slice(k));if(m){len=m[0].length;if(m[2]!==undefined&&(m[3]===''||+m[3]>=10))unb=true;if(+m[1]===0)opt=true}}
+  if(len&&p[k+len]==='?')len++;
+  return {len,unb,opt}}
+ function seq(pos,depth){
+  const r={end:p.length,hasQ:false,firstQ:false,lastQ:false,alt:false};let atFirst=true,i=pos,lq=false;
+  while(i<p.length){const c=p[i];
+   if(c===')'&&depth>0){r.end=i;r.lastQ=r.lastQ||lq;return r}
+   if(c==='|'){r.alt=true;atFirst=true;r.lastQ=r.lastQ||lq;lq=false;i++;continue}
+   if(c==='^'||c==='$'){i++;continue}
+   let sub=null;
+   if(c==='\\'){i+=2}
+   else if(c==='['){i++;if(p[i]==='^')i++;if(p[i]===']')i++;while(i<p.length&&p[i]!==']'){if(p[i]==='\\')i++;i++}i++}
+   else if(c==='('){i++;const m=/^\?(?::|=|!|<=|<!|<[A-Za-z_]\w*>)/.exec(p.slice(i));if(m)i+=m[0].length;
+    sub=seq(i,depth+1);i=sub.end+1}
+   else i++;
+   const q=quant(i);i+=q.len;
+   const unb=q.unb;
+   if(sub){
+    if(unb&&sub.hasQ){if(sub.firstQ&&sub.lastQ)danger.push('A repeated group begins and ends with its own repeat, like (a+)+ or (\\w+\\s?)*.')}
+    else if(unb&&sub.alt)caution.push('A repeated group contains alternation, like (a|a)*. Overlapping choices can be slow.');
+   }
+   const atomQ=unb||q.opt||(sub&&sub.firstQ);
+   if(unb||(sub&&sub.hasQ))r.hasQ=true;
+   if(atFirst&&atomQ)r.firstQ=true;
+   lq=!!atomQ;atFirst=false;
+  }
+  r.lastQ=r.lastQ||lq;return r}
+ try{seq(0,0)}catch(e){}
+ if(/(\.\*|\.\+)[^|)]*(\.\*|\.\+)[^|)]*(\.\*|\.\+)/.test(p))caution.push('Three or more .* / .+ in a row can be slow on long lines. Prefer specific character classes.');
+ return {danger:[...new Set(danger)],caution:[...new Set(caution)]}
+}
+
+// ---------- engine
+// compute() is self-contained: it runs in a Web Worker (with a timeout) when available, otherwise on the page.
+function compute(d){
+ const re=new RegExp(d.p,d.f),text=d.text,out=[],t0=Date.now();
+ if(!re.global&&!re.sticky){const m=re.exec(text);if(m)out.push(m)}
+ else{re.lastIndex=0;let m;
+  while(out.length<d.limit&&(m=re.exec(text))){out.push(m);
+   if(m[0]===''){let step=1;if(re.unicode){const cp=text.codePointAt(re.lastIndex);if(cp!==undefined&&cp>0xFFFF)step=2}re.lastIndex+=step}}}
+ const res={ms:out.map(m=>({index:m.index,a:Array.from(m),g:m.groups?Object.entries(m.groups):[]}))};
+ if(d.doRep)res.rep=text.replace(new RegExp(d.p,d.f),d.rep);
+ res.dt=Date.now()-t0;return res}
+function build(p,f){return new RegExp(p,f)}
+const TIMEOUT_MS=2000;
+let HAS_WORKER=false,blobUrl=null,curWorker=null,curTimer=null,runId=0,workerOk=false;
+try{if(typeof Worker==='function'&&typeof Blob==='function'&&window.URL&&URL.createObjectURL){
+ blobUrl=URL.createObjectURL(new Blob(['const compute='+compute.toString()+';onmessage=function(e){try{postMessage({ok:1,r:compute(e.data)})}catch(x){postMessage({ok:0,e:String(x&&x.message||x)})}};'],{type:'text/javascript'}));HAS_WORKER=true}}catch(e){HAS_WORKER=false}
+function stopWorker(){if(curTimer){clearTimeout(curTimer);curTimer=null}if(curWorker){try{curWorker.terminate()}catch(e){}curWorker=null}}
+let deb=null;
+function sched(){if(!HAS_WORKER){run();return}clearTimeout(deb);deb=setTimeout(run,150)}
+let last={};
+function run(){
+ clearTimeout(deb);stopWorker();const myId=++runId;
+ const p=$('pat').value,f=$('flagtxt').value,text=$('txt').value,rep=$('rep').value,doRep=rep!==''||!!$('rep').dataset.touched;
+ $('perr').textContent='';$('pwarn').textContent='';$('riskBox').hidden=true;
+ const hl=$('hl'),ml=$('mlist');hl.textContent='';ml.textContent='';$('stat').textContent='';$('repout').textContent='';
+ try{if(/(.).*\1/.test(f))throw new Error('Duplicate flag in "'+f+'"');new RegExp(p,f)}
+ catch(e){$('perr').textContent='Invalid pattern: '+e.message;hl.textContent=text;last={valid:false};outputs();return}
+ if(p===''){hl.textContent=text;$('stat').textContent='(enter a pattern)';last={valid:false};outputs();return}
+ last={valid:true};outputs();
+ const r=riskCheck(p);
+ const msgs=[];
+ if(r.danger.length)msgs.push('Catastrophic backtracking risk: '+r.danger.join(' '));
+ if(r.caution.length)msgs.push('Caution: '+r.caution.join(' '));
+ $('pwarn').textContent=msgs.join(' ');
+ const job={p,f,text,rep,doRep,limit:2000};
+ if(!HAS_WORKER){ // fallback: run on the page, but skip patterns that look dangerous on longer text
+  if(r.danger.length||(r.caution.length&&text.length>20)){
+   $('riskBox').hidden=false;
+   if(!$('runRisky').checked){hl.textContent=text;$('stat').textContent='(matching skipped for safety; this browser cannot run it in the background. Tick the box above to run)';return}}
+  const t0=performance.now();let res;
+  try{res=compute(job)}catch(e){$('perr').textContent='Error while matching: '+e.message;hl.textContent=text;return}
+  res.dt=Math.round(performance.now()-t0);render(res,text,doRep);return}
+ hl.textContent=text;$('stat').textContent='(matching...)';
+ let w;
+ try{w=new Worker(blobUrl)}catch(e){HAS_WORKER=false;run();return}
+ curWorker=w;
+ curTimer=setTimeout(()=>{if(myId!==runId)return;stopWorker();
+  $('stat').textContent='(timed out)';
+  $('perr').textContent='Timed out after '+(TIMEOUT_MS/1000)+' s: possible catastrophic backtracking. Matching was stopped; the page is still usable. Simplify the pattern (avoid nested repeats like (a+)+ or overlapping alternations like (a|a)*), anchor it, or shorten the text.';
+  $('repout').textContent='(not computed)'},TIMEOUT_MS);
+ w.onmessage=ev=>{if(myId!==runId)return;workerOk=true;stopWorker();
+  if(!ev.data.ok){$('stat').textContent='';$('perr').textContent='Error while matching: '+ev.data.e;return}
+  render(ev.data.r,text,doRep)};
+ w.onerror=ev=>{if(myId!==runId)return;stopWorker();
+  if(!workerOk){HAS_WORKER=false;run();return} // blocked by the browser: fall back to in-page matching
+  $('stat').textContent='';$('perr').textContent='Error while matching.'};
+ w.postMessage(job);
+}
+function render(res,text,doRep){
+ const hl=$('hl'),ml=$('mlist'),ms=res.ms;
+ hl.textContent='';ml.textContent='';
+ if(res.dt>250)$('pwarn').textContent=($('pwarn').textContent+' Slow: matching took '+res.dt+' ms. The pattern may backtrack heavily.').trim();
+ $('stat').textContent='('+ms.length+(ms.length>=2000?'+':'')+' match'+(ms.length===1?'':'es')+', '+res.dt+' ms)';
+ let pos=0,k=0;
+ for(const m of ms){const s=m.index,e=s+m.a[0].length;
+  if(s>pos)hl.appendChild(document.createTextNode(text.slice(pos,s)));
+  const mk=document.createElement('mark');mk.className=(k++%2?'b':'')+(m.a[0]===''?' zl':'');mk.textContent=m.a[0];hl.appendChild(mk);pos=e}
+ hl.appendChild(document.createTextNode(text.slice(pos)));
+ if(!ms.length){const d=document.createElement('p');d.className='hint';d.textContent='No matches.';ml.appendChild(d)}
+ else{const tb=document.createElement('table');
+  const hr=tb.insertRow();['#','Index','Match','Groups'].forEach(h=>{const th=document.createElement('th');th.textContent=h;hr.appendChild(th)});
+  ms.slice(0,500).forEach((m,n)=>{const r=tb.insertRow();
+   r.insertCell().textContent=n+1;r.insertCell().textContent=m.index+'-'+(m.index+m.a[0].length);
+   r.insertCell().textContent=m.a[0]===''?'(empty)':m.a[0];
+   const gc=r.insertCell();
+   if(m.a.length<2)gc.textContent='-';
+   else for(let g=1;g<m.a.length;g++){const d=document.createElement('div');d.textContent='$'+g+' = '+(m.a[g]===undefined?'(not matched)':JSON.stringify(m.a[g]));gc.appendChild(d)}
+   for(const [nm,v] of m.g){const d=document.createElement('div');d.textContent='<'+nm+'> = '+(v===undefined?'(not matched)':JSON.stringify(v));gc.appendChild(d)}
+  });
+  ml.appendChild(tb);if(ms.length>500){const d=document.createElement('p');d.className='hint';d.textContent='Showing first 500 matches.';ml.appendChild(d)}}
+ $('repout').textContent=doRep?res.rep:'(type a replacement above to preview)';
+}
+
+// ---------- code outputs
+function jsLiteral(p,f){return '/'+build(p,'').source+'/'+f}
+function psq(s){return "'"+s.replace(/'/g,"''")+"'"}
+function shq(s){return "'"+s.replace(/'/g,"'\\''")+"'"}
+function pyStr(s){
+ const raw=!/'/.test(s)&&!/\n|\r/.test(s)&&!/\\$/.test(s.replace(/\\\\/g,''));
+ if(raw)return "r'"+s+"'";
+ const rawD=!/"/.test(s)&&!/\n|\r/.test(s)&&!/\\$/.test(s.replace(/\\\\/g,''));
+ if(rawD)return 'r"'+s+'"';
+ return "'"+s.replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n').replace(/\r/g,'\\r')+"'"}
+function toPy(p){return p.replace(/\(\?<(?![=!])([A-Za-z_]\w*)>/g,'(?P<$1>').replace(/\\k<([A-Za-z_]\w*)>/g,'(?P=$1)')}
+function toEre(p){const notes=[];let q=p;
+ if(/\\d/.test(q)){q=q.replace(/\\d/g,'[0-9]');notes.push('\\d converted to [0-9]')}
+ if(/\\D/.test(q)){q=q.replace(/\\D/g,'[^0-9]');notes.push('\\D converted to [^0-9]')}
+ if(/\(\?<[A-Za-z_]/.test(q)){q=q.replace(/\(\?<(?![=!])[A-Za-z_]\w*>/g,'(');notes.push('named groups became plain groups')}
+ if(/\(\?:/.test(q)){q=q.replace(/\(\?:/g,'(');notes.push('(?:...) became (...)')}
+ const bad=[];if(/\(\?[=!<]/.test(q))bad.push('lookaround');if(/[+*?}]\?/.test(q))bad.push('lazy quantifiers');if(/\\[pPk]/.test(q))bad.push('\\p / \\k escapes');
+ return {q,notes,bad}}
+function snippets(p,f){
+ const gi=f.includes('i'),gm=f.includes('m'),gs=f.includes('s');
+ const res=[];
+ res.push(['JavaScript','const re = '+jsLiteral(p,f)+';\n// '+'new RegExp('+JSON.stringify(p)+', '+JSON.stringify(f)+')']);
+ const inl=(gm?'m':'')+(gs?'s':'')+(gi?'i':'');
+ const pp=(inl?'(?'+inl+')':'')+p;
+ const op=gi?'-match':'-cmatch';
+ res.push(['PowerShell',
+ '$pattern = '+psq(pp)+'\n$text = Get-Content -Raw .\\file.txt   # or: $text = \'sample text\'\n'+
+ '# first match + capture groups\nif ($text '+op+' $pattern) { $Matches }\n'+
+ '# all matches\n[regex]::Matches($text, $pattern) | ForEach-Object { $_.Value }\n'+
+ '# note: .NET syntax; \\d also matches non-ASCII digits (use [0-9] for strict ASCII)']);
+ const e=toEre(p);
+ let sh='';
+ sh+='# ERE (grep -E)'+(e.notes.length?' - adjusted: '+e.notes.join('; '):'')+'\n';
+ if(e.bad.length)sh+='# WARNING: '+e.bad.join(', ')+' are not supported by grep -E; use the grep -P line instead\n';
+ sh+='grep -E'+(gi?'i':'')+'o '+shq(e.q)+' file.txt\n';
+ sh+='# PCRE (grep -P, GNU grep): keeps \\d, lookaround, lazy quantifiers\n';
+ sh+='grep -P'+(gi?'i':'')+'o '+shq(p)+' file.txt';
+ if(gm||gs)sh+='\n# m/s flags: grep already works per line; for dotAll use: grep -Pzo \'(?s)...\' file.txt';
+ res.push(['bash',sh]);
+ const pf=[];if(gi)pf.push('re.IGNORECASE');if(gm)pf.push('re.MULTILINE');if(gs)pf.push('re.DOTALL');
+ res.push(['Python',
+ 'import re\n\npattern = re.compile('+pyStr(toPy(p))+(pf.length?', '+pf.join(' | '):'')+')\ntext = open("file.txt", encoding="utf-8").read()   # or: text = "sample text"\n'+
+ 'for m in pattern.finditer(text):\n    print(m.group(0), m.groups(), m.groupdict())']);
+ return res}
+function outputs(){
+ const box=$('outs');box.textContent='';
+ if(!last.valid){const d=document.createElement('p');d.className='hint';d.textContent='Fix the pattern to see snippets.';box.appendChild(d);return}
+ const p=$('pat').value,f=$('flagtxt').value;
+ try{
+  const list=[['Regex literal',jsLiteral(p,f)]].concat(snippets(p,f));
+  last.all=list.map(x=>'### '+x[0]+'\n'+x[1]).join('\n\n');
+  list.forEach(([n,c])=>{const h=document.createElement('label');h.textContent=n;const pre=document.createElement('pre');pre.textContent=c;
+   const b=document.createElement('button');b.textContent='Copy '+n;b.type='button';b.onclick=()=>copy(c,b);box.append(h,pre,b)});
+ }catch(e){box.textContent='Could not build snippets: '+e.message}
+}
+function copy(t,b){const o=b.textContent;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>fb(t,done))}else fb(t,done)}
+function fb(t,done){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove();done()}
+$('copyAll').onclick=e=>copy(last.all||'',e.target);
+
+// ---------- library
+function renderLib(){
+ const q=$('libfilter').value.toLowerCase();const box=$('lib');box.textContent='';
+ const rows=[];BUILTIN.forEach(e=>rows.push({e,own:false}));userLib.forEach((e,i)=>rows.push({e,own:true,i}));
+ let n=0;
+ rows.forEach(({e,own,i})=>{
+  if(q&&!(e.name+' '+e.pattern).toLowerCase().includes(q))return;n++;
+  const d=document.createElement('div');
+  const nm=document.createElement('span');nm.className='nm';nm.textContent=(own?'\u2605 ':'')+e.name;
+  const sm=document.createElement('small');sm.className='mono';sm.textContent='/'+e.pattern+'/'+(e.flags||'');nm.appendChild(sm);
+  const lb=document.createElement('button');lb.className='sm';lb.type='button';lb.textContent='Load';lb.onclick=()=>loadEntry(e);
+  d.append(nm,lb);
+  if(own){const db=document.createElement('button');db.className='sm alt';db.type='button';db.textContent='Delete';db.onclick=()=>{if(confirm('Delete saved pattern "'+e.name+'" from this browser?')){userLib.splice(i,1);saveLib();renderLib()}};d.appendChild(db)}
+  box.appendChild(d)});
+ if(!n){const d=document.createElement('div');d.textContent='No patterns match the filter.';box.appendChild(d)}
+}
+function loadEntry(e){$('pat').value=e.pattern;$('flagtxt').value=typeof e.flags==='string'?e.flags:'';textToBoxes();
+ if(typeof e.sample==='string')$('txt').value=e.sample;$('runRisky').checked=false;run();window.scrollTo({top:0,behavior:'smooth'})}
+$('libfilter').oninput=renderLib;
+$('libsave').onclick=()=>{
+ const name=$('libname').value.trim(),p=$('pat').value;
+ if(!name){$('libmsg').textContent='Enter a name first.';return}
+ if(!p){$('libmsg').textContent='Enter a pattern first.';return}
+ try{build(p,$('flagtxt').value)}catch(e){$('libmsg').textContent='Pattern is invalid, not saved.';return}
+ const ent={name,pattern:p,flags:$('flagtxt').value,sample:$('txt').value.slice(0,2000)};
+ const ix=userLib.findIndex(x=>x.name===name);
+ if(ix>=0){if(!confirm('Replace your saved pattern "'+name+'"?'))return;userLib[ix]=ent}else userLib.push(ent);
+ saveLib();renderLib();$('libmsg').textContent='Saved "'+name+'".';$('libname').value=''};
+function sanitize(a){return a.filter(okEntry).map(e=>({name:String(e.name).slice(0,100),pattern:String(e.pattern).slice(0,2000),flags:typeof e.flags==='string'?e.flags.replace(/[^dgimsuy]/g,''):'',sample:typeof e.sample==='string'?e.sample.slice(0,2000):''}))
+ .filter(e=>{try{new RegExp(e.pattern,e.flags);return true}catch(x){return false}})}
+function doImport(txt){
+ let v;try{v=JSON.parse(txt)}catch(e){$('libmsg').textContent='Import failed: not valid JSON.';return}
+ if(!Array.isArray(v)){$('libmsg').textContent='Import failed: expected a JSON array.';return}
+ const clean=sanitize(v);let add=0,upd=0;
+ clean.forEach(e=>{const ix=userLib.findIndex(x=>x.name===e.name);if(ix>=0){userLib[ix]=e;upd++}else{userLib.push(e);add++}});
+ saveLib();renderLib();$('libmsg').textContent='Imported '+add+' new, '+upd+' updated, '+(v.length-clean.length)+' skipped (invalid).'}
+$('libimport').onclick=()=>doImport($('libimp').value);
+$('libfile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>doImport(String(r.result));r.readAsText(f);e.target.value=''};
+$('libexport').onclick=()=>{
+ const txt=JSON.stringify(userLib,null,2);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt+'\n'],{type:'application/json'}));a.download='regex-patterns.json';a.click();
+ $('libimp').value=txt;$('libmsg').textContent='Exported '+userLib.length+' pattern(s); JSON also placed in the box below for copying.'};
+
+['pat','txt'].forEach(k=>$(k).oninput=sched);
+$('rep').oninput=()=>{$('rep').dataset.touched='1';sched()};
+$('runRisky').onchange=run;
+// the pattern default in HTML uses entities; textToBoxes keeps flags in sync
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+textToBoxes();renderLib();run();
+</script></body></html>
