@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Script Template Starter</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:1.6rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.5rem}
+.chk{margin:.15rem 0}.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}.chk input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;max-height:34rem;overflow:auto}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button.alt{background:#64748b}button.sm{padding:.2rem .6rem;font-size:.85rem;margin:0}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0;z-index:5}
+.err{color:#ef4444;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+td,th{border:1px solid var(--bd);padding:.25rem;text-align:left;vertical-align:middle}
+th{background:var(--card)}
+td input[type=checkbox]{width:auto}
+.seg label{display:inline;font-weight:400;margin:0 1rem 0 .3rem}.seg input{width:auto}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Script Template Starter</h1>
+<p class="hint">Fill in the options and get a complete PowerShell or bash script with parameters, logging, error handling, dry-run and help. Nothing runs here; the generated script only logs and echoes until you add your own commands. Runs only in your browser.</p>
+
+<div class="seg"><strong>Language:</strong>
+<input type="radio" name="lang" id="lang_ps" value="ps" checked><label for="lang_ps">PowerShell</label>
+<input type="radio" name="lang" id="lang_sh" value="sh"><label for="lang_sh">bash</label></div>
+
+<div class="grid">
+<div><label for="name">Script name</label><input id="name" value="Invoke-SampleTask"></div>
+<div><label for="author">Author</label><input id="author" value="Your Name"></div>
+</div>
+<label for="desc">Description</label>
+<textarea id="desc" rows="2">Describe what this script does.</textarea>
+
+<h2>Parameters</h2>
+<table id="ptable"><thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Required</th><th>Help text</th><th></th></tr></thead><tbody></tbody></table>
+<button id="addp" type="button" class="alt">Add parameter</button>
+<p class="hint">Names: letters, digits, underscore (start with a letter). In bash, <code>ComputerName</code> becomes <code>--computer-name</code>. Array default: comma-separated. A required parameter ignores its default. Switch parameters are flags (default off).</p>
+
+<h2>Options</h2>
+<div class="chk"><input type="checkbox" id="o_log" checked><label for="o_log">Logging to a file with timestamps and levels (DEBUG/INFO/WARN/ERROR)</label></div>
+<div class="chk"><input type="checkbox" id="o_err" checked><label for="o_err">Error handling (PowerShell: try/catch/finally + exit codes; bash: set -euo pipefail + traps)</label></div>
+<div class="chk"><input type="checkbox" id="o_dry" checked><label for="o_dry">Dry run (PowerShell: -WhatIf; bash: --dry-run)</label></div>
+<div class="chk"><input type="checkbox" id="o_help" checked><label for="o_help">Usage / help text (PowerShell: -Help and comment-based help; bash: -h/--help)</label></div>
+<div class="chk"><input type="checkbox" id="o_trans"><label for="o_trans">Session transcript (PowerShell: Start-Transcript; bash: tee all output to a file)</label></div>
+
+<p class="err" id="msg"></p>
+<h2>Script <span class="hint" id="fname"></span></h2>
+<pre id="out"></pre>
+<button id="copy" type="button">Copy script</button>
+<button id="dl" type="button" class="alt">Download file</button>
+
+<h2>Copy as one-line installer</h2>
+<p class="hint">Paste into a terminal to write the file to the current folder. It only creates the file; it does not run it. It will overwrite a file of the same name, so check first.</p>
+<label>bash installer (heredoc + chmod +x)</label>
+<pre id="inst_sh"></pre>
+<button id="copy_sh" type="button">Copy bash installer</button>
+<label>PowerShell installer (here-string + Set-Content; for bash scripts it writes UTF-8 without BOM and LF endings)</label>
+<pre id="inst_ps"></pre>
+<button id="copy_ps" type="button">Copy PowerShell installer</button>
+<p class="hint">Generated scripts use placeholders only. Review them, and test with <code>-WhatIf</code> / <code>--dry-run</code> before real use. Exit codes: 0 success, 1 unexpected error, 2 invalid input.</p>
+
+<script>
+const $=id=>document.getElementById(id);
+const TYPES=['string','int','double','bool','switch','string[]','datetime'];
+const RESERVED_PS=['help','whatif','confirm','verbose','debug','erroraction','warningaction','informationaction','progressaction','errorvariable','warningvariable','informationvariable','outvariable','outbuffer','pipelinevariable','logpath','loglevel','transcriptpath','basedir','logdir','level','message','line','erroractionpreference','whatifpreference','confirmpreference','verbosepreference','debugpreference','warningpreference','informationpreference','progresspreference','ofs','lastexitcode','psversiontable','args','input','error','host','home','pid','pwd','matches','myinvocation','psitem','this','true','false','null','env','profile','shellid','foreach','switch','psboundparameters','pscmdlet','pscommandpath','psscriptroot','exitcode','scriptname','logfile','loglevels'];
+const RESERVED_SH=['help','h','dry-run','n','log-file','log-level','transcript-file','version'];
+
+// ---------- text helpers
+const oneLine=s=>String(s==null?'':s).replace(/[\r\n\u2028\u2029]+/g,' ').trim();
+const psq=s=>"'"+String(s).replace(/['\u2018\u2019\u201A\u201B]/g,m=>m+m)+"'";
+const shq=s=>"'"+String(s).replace(/'/g,"'\\''")+"'";
+const psCom=s=>String(s).replace(/#>/g,'# >').replace(/<#/g,'< #');
+const slug=s=>{let v=oneLine(s).replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^[-.]+/,'').replace(/-+$/,'');return v||'script'};
+const shOpt=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1-$2').replace(/_/g,'-').toLowerCase();
+const shVar=n=>'OPT_'+shOpt(n).replace(/-/g,'_').toUpperCase();
+const psType=t=>t==='string[]'?'[string[]]':'['+t+']';
+
+// ---------- parameter rows
+function addRow(p){
+ p=p||{name:'',type:'string',def:'',req:false,help:''};
+ const tr=$('ptable').tBodies[0].insertRow();
+ const mk=(tag,props)=>Object.assign(document.createElement(tag),props);
+ const name=mk('input',{value:p.name,placeholder:'Target',spellcheck:false});
+ const type=mk('select');TYPES.forEach(t=>type.appendChild(mk('option',{value:t,textContent:t,selected:t===p.type})));
+ const def=mk('input',{value:p.def,spellcheck:false});
+ const req=mk('input',{type:'checkbox',checked:p.req});
+ const help=mk('input',{value:p.help});
+ const del=mk('button',{type:'button',textContent:'Remove',className:'sm alt'});
+ [name,type,def,req,help].forEach((el,i)=>{tr.insertCell().appendChild(el);el.oninput=el.onchange=gen});
+ tr.insertCell().appendChild(del);del.onclick=()=>{tr.remove();gen()};
+ tr._get=()=>({name:name.value.trim(),type:type.value,def:def.value,req:req.checked,help:oneLine(help.value)});
+ const upd=()=>{def.disabled=type.value==='switch';req.disabled=type.value==='switch'};type.addEventListener('change',upd);upd();
+}
+function getParams(){return [...$('ptable').tBodies[0].rows].map(r=>r._get())}
+
+// ---------- validation
+function validate(cfg){
+ const errs=[],seen={};
+ cfg.params.forEach((p,i)=>{
+  const n=p.name,lab='Parameter '+(i+1)+(n?' ('+n+')':'');
+  if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)){errs.push(lab+': name must start with a letter and use only letters, digits and underscore.');return}
+  if(cfg.lang==='ps'&&RESERVED_PS.includes(n.toLowerCase()))errs.push(lab+': "'+n+'" is reserved in PowerShell.');
+  if(cfg.lang==='sh'&&(RESERVED_SH.includes(shOpt(n))))errs.push(lab+': option --'+shOpt(n)+' is reserved.');
+  if(cfg.lang==='sh'&&/_SET$/.test(shVar(n)))errs.push(lab+': names ending in "_set" are reserved in bash (used internally for array defaults).');
+  const key=cfg.lang==='ps'?n.toLowerCase():shOpt(n);
+  if(seen[key])errs.push(lab+': duplicate name.');seen[key]=1;
+  if(p.type!=='switch'&&!p.req&&p.def!==''){
+   if(p.type==='int'&&!/^-?\d+$/.test(p.def.trim()))errs.push(lab+': default must be a whole number.');
+   if(p.type==='double'&&!/^-?\d+(\.\d+)?$/.test(p.def.trim()))errs.push(lab+': default must be a number.');
+   if(p.type==='bool'&&!/^(true|false)$/i.test(p.def.trim()))errs.push(lab+': default must be true or false.');
+  }
+ });
+ return errs}
+
+// ---------- PowerShell generator
+function genPS(cfg){
+ const L=[],P=cfg.params,fn=slug(cfg.name)+'.ps1';
+ const helpOn=cfg.help,logOn=cfg.log;
+ const nm=oneLine(cfg.name)||'Script';
+ L.push('<#');
+ L.push('.SYNOPSIS');
+ (psCom(cfg.desc).split(/\r?\n/).map(s=>s.trim()).filter(Boolean)).forEach(s=>L.push('    '+s));
+ if(!cfg.desc.trim())L.push('    '+psCom(nm));
+ L.push('');L.push('.DESCRIPTION');L.push('    '+psCom(nm)+(cfg.author?' - written by '+psCom(oneLine(cfg.author)):'')+'.');
+ L.push('    Exit codes: 0 = success, 1 = unexpected error, 2 = invalid input.');
+ P.forEach(p=>{L.push('');L.push('.PARAMETER '+p.name);L.push('    '+psCom(p.help||(p.name+'.'))+(p.req&&p.type!=='switch'?' (Required)':''))});
+ if(logOn){L.push('');L.push('.PARAMETER LogPath');L.push('    Log file path. Default: <script folder>\\'+psCom(slug(cfg.name))+'.log');
+  L.push('');L.push('.PARAMETER LogLevel');L.push('    Minimum level written: DEBUG, INFO (default), WARN or ERROR.')}
+ if(cfg.trans){L.push('');L.push('.PARAMETER TranscriptPath');L.push('    Writes a session transcript to this file. Default: <script folder>\\'+psCom(slug(cfg.name))+'.transcript.txt')}
+ if(helpOn){L.push('');L.push('.PARAMETER Help');L.push('    Shows this help and exits.')}
+ L.push('');L.push('.EXAMPLE');
+ const ex=P.map(p=>{if(p.type==='switch')return '';const v=p.type==='int'?'1':p.type==='double'?'1.5':p.type==='bool'?'$true':p.type==='datetime'?"'2026-01-31'":p.type==='string[]'?"'a','b'":"'example'";
+   return p.req?'-'+p.name+' '+v:null}).filter(x=>x);
+ L.push('    .\\'+psCom(fn)+(ex.length?' '+ex.join(' '):''));
+ if(cfg.dry){L.push('');L.push('.EXAMPLE');L.push('    .\\'+psCom(fn)+(ex.length?' '+ex.join(' '):'')+' -WhatIf')}
+ L.push('');L.push('.NOTES');L.push('    Author : '+psCom(oneLine(cfg.author)||'Your Name'));L.push('    Created: '+cfg.date);
+ L.push('#>');
+ L.push('#Requires -Version 5.1');
+ const cb=['DefaultParameterSetName = '+psq('Run')];if(cfg.dry)cb.push('SupportsShouldProcess');
+ if(!helpOn)cb.shift();
+ L.push('[CmdletBinding('+cb.join(', ')+')]');
+ L.push('param(');
+ const pdecl=[];
+ const attr=(req)=>{const a=[];if(req)a.push('Mandatory');if(helpOn)a.push("ParameterSetName = 'Run'");return a.length?'    [Parameter('+a.join(', ')+')]\n':''};
+ P.forEach(p=>{
+  let s=attr(p.req&&p.type!=='switch');
+  if(p.type==='switch'){s+='    [switch]$'+p.name}
+  else{
+   s+='    '+psType(p.type)+'$'+p.name;
+   if(!p.req&&p.def!==''){
+    const d=p.def.trim();
+    let v;
+    if(p.type==='int'||p.type==='double')v=d;
+    else if(p.type==='bool')v='$'+d.toLowerCase();
+    else if(p.type==='string[]')v='@('+p.def.split(',').map(x=>psq(x.trim())).join(', ')+')';
+    else v=psq(p.def);
+    s+=' = '+v}
+  }
+  pdecl.push(s)});
+ if(logOn){pdecl.push(attr(false)+"    [string]$LogPath = ''");pdecl.push(attr(false)+"    [ValidateSet('DEBUG', 'INFO', 'WARN', 'ERROR')]\n    [string]$LogLevel = 'INFO'")}
+ if(cfg.trans)pdecl.push(attr(false)+"    [string]$TranscriptPath = ''");
+ if(helpOn)pdecl.push("    [Parameter(ParameterSetName = 'Help')]\n    [switch]$Help");
+ L.push(pdecl.join(',\n\n'));
+ L.push(')');L.push('');
+ L.push('Set-StrictMode -Version Latest');
+ L.push("$ErrorActionPreference = 'Stop'");L.push('');
+ L.push('$ScriptName = '+psq(nm));
+ L.push('$BaseDir    = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }');
+ if(helpOn){L.push('');L.push('if ($Help) {');L.push('    if ($PSCommandPath) { Get-Help -Full $PSCommandPath } else { Write-Host "$ScriptName - see the comment-based help at the top of the script." }');L.push('    exit 0');L.push('}')}
+ L.push('');
+ if(logOn){
+  L.push("if (-not $LogPath) { $LogPath = Join-Path $BaseDir "+psq(slug(cfg.name)+'.log')+' }');
+  L.push('$LogDir = Split-Path -Parent $LogPath');
+  L.push('if ($LogDir -and -not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force -WhatIf:$false | Out-Null }');
+  L.push("$LogLevels = @{ DEBUG = 0; INFO = 1; WARN = 2; ERROR = 3 }");L.push('');
+ }
+ L.push('function Write-Log {');L.push('    [CmdletBinding()]');L.push('    param(');
+ L.push('        [Parameter(Mandatory, Position = 0)][string]$Message,');
+ L.push("        [Parameter(Position = 1)][ValidateSet('DEBUG', 'INFO', 'WARN', 'ERROR')][string]$Level = 'INFO'");
+ L.push('    )');
+ if(logOn)L.push('    if ($LogLevels[$Level] -lt $LogLevels[$LogLevel]) { return }');
+ L.push("    $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message");
+ L.push('    switch ($Level) {');
+ L.push("        'ERROR' { Write-Host $line -ForegroundColor Red }");
+ L.push("        'WARN'  { Write-Host $line -ForegroundColor Yellow }");
+ L.push('        default { Write-Host $line }');
+ L.push('    }');
+ if(logOn)L.push('    Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8 -WhatIf:$false');
+ L.push('}');L.push('');
+ L.push('$exitCode = 0');
+ const wantTry=cfg.err||cfg.trans;
+ const ind=wantTry?'    ':'';
+ if(wantTry)L.push('try {');
+ const B=[];
+ if(cfg.trans){B.push("if (-not $TranscriptPath) { $TranscriptPath = Join-Path $BaseDir "+psq(slug(cfg.name)+'.transcript.txt')+' }');
+  B.push('Start-Transcript -LiteralPath $TranscriptPath -Append -WhatIf:$false | Out-Null')}
+ B.push('Write-Log "Starting $ScriptName"');
+ P.forEach(p=>{B.push('Write-Log "Parameter '+p.name+' = $'+p.name+'" '+"'DEBUG'")});
+ B.push('');B.push('# ---- Add your code below this line ----');
+ if(cfg.dry){B.push("if ($PSCmdlet.ShouldProcess('target', 'describe the change here')) {");B.push("    Write-Log 'Replace this line with the real work.'");B.push('}')}
+ else B.push("Write-Log 'Replace this line with the real work.'");
+ B.push('# ---- Add your code above this line ----');B.push('');
+ B.push("Write-Log 'Finished successfully.'");
+ // transcript inside try so finally can stop it
+ B.forEach(l=>L.push(l?ind+l:''));
+ if(cfg.err){
+  L.push('}');L.push('catch {');
+  L.push("    Write-Log (\"Unhandled error: {0}\" -f $_.Exception.Message) 'ERROR'");
+  L.push("    if ($_.ScriptStackTrace) { Write-Log $_.ScriptStackTrace 'DEBUG' }");
+  L.push('    $exitCode = 1');
+  if(cfg.trans){L.push('}');L.push('finally {');L.push('    try { Stop-Transcript -WhatIf:$false -ErrorAction SilentlyContinue | Out-Null } catch { }');L.push('}')}
+  else L.push('}');
+ }else if(cfg.trans){L.push('}');L.push('finally {');L.push('    try { Stop-Transcript -WhatIf:$false -ErrorAction SilentlyContinue | Out-Null } catch { }');L.push('}')}
+ L.push('exit $exitCode');
+ return L.join('\n')+'\n'}
+
+// ---------- bash generator
+function genSH(cfg){
+ const L=[],P=cfg.params,fn=slug(cfg.name)+'.sh',nm=oneLine(cfg.name)||'script',desc=oneLine(cfg.desc);
+ L.push('#!/usr/bin/env bash');
+ L.push('#');L.push('# '+nm+(desc?' - '+desc:''));
+ L.push('# Author : '+(oneLine(cfg.author)||'Your Name'));L.push('# Created: '+cfg.date);
+ L.push('# Exit codes: 0 = success, 1 = unexpected error, 2 = invalid input.');
+ L.push('#');
+ if(cfg.err){L.push('set -euo pipefail');L.push('set -o errtrace')}else{L.push('set -u')}
+ L.push('');
+ L.push('SCRIPT_NAME="${0##*/}"');if(cfg.log||cfg.trans){L.push('SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"');L.push('readonly SCRIPT_NAME SCRIPT_DIR')}else L.push('readonly SCRIPT_NAME');L.push('');
+ L.push('# ---- defaults ----');
+ const hasArr=P.some(p=>p.type==='string[]');
+ P.forEach(p=>{const v=shVar(p.name);
+  if(p.type==='switch')L.push(v+'=0');
+  else if(p.type==='string[]'){const items=(p.req||p.def==='')?[]:p.def.split(',').map(x=>x.trim());L.push(v+'=('+items.map(shq).join(' ')+')');if(items.length)L.push(v+'_SET=0')}
+  else if(p.type==='bool')L.push(v+'='+shq(p.req||p.def===''?'':p.def.trim().toLowerCase()));
+  else L.push(v+'='+shq(p.req?'':p.def))});
+ if(cfg.dry)L.push('DRY_RUN=0');
+ if(cfg.log){L.push('LOG_FILE="${LOG_FILE:-$SCRIPT_DIR/'+slug(cfg.name).replace(/[^A-Za-z0-9._-]/g,'')+'.log}"');L.push('LOG_LEVEL="${LOG_LEVEL:-INFO}"')}
+ if(cfg.trans)L.push('TRANSCRIPT_FILE="${TRANSCRIPT_FILE:-$SCRIPT_DIR/'+slug(cfg.name)+'.transcript.txt}"');
+ L.push('POSITIONAL=()');L.push('');
+ // log
+ L.push('# ---- logging ----');
+ L.push('log_level_num() {');L.push('  case "$1" in');L.push('    DEBUG) echo 0 ;;');L.push('    INFO) echo 1 ;;');L.push('    WARN) echo 2 ;;');L.push('    ERROR) echo 3 ;;');L.push('    *) echo 1 ;;');L.push('  esac');L.push('}');L.push('');
+ L.push('log() {');L.push('  local level="$1"; shift');
+ if(cfg.log)L.push('  if [ "$(log_level_num "$level")" -lt "$(log_level_num "$LOG_LEVEL")" ]; then return 0; fi');
+ L.push('  local line');L.push("  line=\"$(date '+%Y-%m-%d %H:%M:%S') [$level] $*\"");
+ L.push('  printf \'%s\\n\' "$line" >&2');
+ if(cfg.log)L.push('  printf \'%s\\n\' "$line" >> "$LOG_FILE" || true');
+ L.push('}');L.push('');
+ L.push('die() {');L.push('  local code="$1"; shift');L.push('  log ERROR "$*"');L.push('  exit "$code"');L.push('}');L.push('');
+ // usage
+ if(cfg.help){
+  L.push('# ---- usage ----');L.push('usage() {');
+  L.push("  printf '%s\\n' \\");
+  const ul=[];
+  ul.push('Usage: $SCRIPT_NAME'+P.map(p=>{const o='--'+shOpt(p.name)+(p.type==='switch'?'':' <'+p.type.replace('[]','')+'>');return p.req&&p.type!=='switch'?' '+o:' ['+o+']'}).join('')+(cfg.dry?' [--dry-run]':'')+' [-h]');
+  ul.push('');
+  if(desc)ul.push(desc);
+  if(P.length||cfg.log||cfg.dry||cfg.trans){ul.push('');ul.push('Options:')}
+  P.forEach(p=>{ul.push('  --'+shOpt(p.name)+(p.type==='switch'?'':' <'+p.type.replace('[]','')+'>')+'  '+(p.help||p.name)+(p.req&&p.type!=='switch'?' (required)':'')+(!p.req&&p.def!==''&&p.type!=='switch'?' [default: '+p.def+']':'')+(p.type==='string[]'?' (repeatable)':''))});
+  if(cfg.log){ul.push('  --log-file <path>  Log file (default: next to the script)');ul.push('  --log-level <lvl>  DEBUG, INFO (default), WARN or ERROR')}
+  if(cfg.trans)ul.push('  --transcript-file <path>  Where the session transcript is written');
+  if(cfg.dry)ul.push('  --dry-run  Show what would happen without changing anything');
+  ul.push('  -h, --help  Show this help and exit');
+  const ulines=ul.map((s,i)=>{
+   // first line expands $SCRIPT_NAME, others are literal
+   if(i===0)return '    "'+s.replace(/(["`$\\])/g,'\\$1').replace(/\\\$SCRIPT_NAME/,'$SCRIPT_NAME')+'"';
+   return '    '+shq(s)});
+  L.push(ulines.join(' \\\n'));
+  L.push('}');L.push('');
+ }
+ // helpers
+ L.push('# ---- helpers ----');
+ L.push('need_value() {');L.push('  if [ "$2" -lt 2 ]; then die 2 "Option $1 requires a value"; fi');L.push('}');L.push('');
+ if(P.some(p=>p.type==='int')){L.push('check_int() {');L.push('  case "$2" in');L.push("    ''|*[!0-9-]*|*?-*|-) die 2 \"$1 must be a whole number (got '$2')\" ;;");L.push('  esac');L.push('}');L.push('')}
+ if(P.some(p=>p.type==='double')){L.push('check_num() {');L.push('  if ! [[ "$2" =~ ^-?[0-9]+(\\.[0-9]+)?$ ]]; then die 2 "$1 must be a number (got \'$2\')"; fi');L.push('}');L.push('')}
+ if(P.some(p=>p.type==='bool')){L.push('check_bool() {');L.push('  case "$2" in');L.push('    true|false) ;;');L.push("    *) die 2 \"$1 must be true or false (got '$2')\" ;;");L.push('  esac');L.push('}');L.push('')}
+ if(P.some(p=>p.type==='datetime')){L.push('check_date() {');L.push('  if ! date -d "$2" >/dev/null 2>&1; then die 2 "$1 must be a valid date (got \'$2\')"; fi');L.push('}');L.push('')}
+ if(cfg.dry){L.push('# Runs a command, or only prints it when --dry-run is set.');L.push('run() {');L.push('  if [ "$DRY_RUN" -eq 1 ]; then');L.push('    log INFO "[dry-run] $*"');L.push('  else');L.push('    "$@"');L.push('  fi');L.push('}');L.push('')}
+ if(cfg.err){
+  L.push('# ---- traps ----');
+  L.push('on_error() {');L.push('  local code=$1 line=$2');L.push('  log ERROR "Command failed (exit $code) at line $line: $BASH_COMMAND"');L.push('}');
+  L.push('on_exit() {');L.push('  local code=$?');L.push('  if [ "$code" -eq 0 ]; then log INFO "Finished successfully."; else log ERROR "Exiting with code $code."; fi');L.push('}');
+  L.push("trap 'on_error $? $LINENO' ERR");L.push('trap on_exit EXIT');L.push("trap 'log WARN \"Interrupted.\"; exit 130' INT TERM");L.push('');
+ }
+ // parse
+ L.push('# ---- parse arguments ----');
+ L.push('while [ "$#" -gt 0 ]; do');L.push('  case "$1" in');
+ if(cfg.help)L.push(cfg.err?'    -h|--help) trap - EXIT; usage; exit 0 ;;':'    -h|--help) usage; exit 0 ;;');
+ P.forEach(p=>{const o='--'+shOpt(p.name),v=shVar(p.name);
+  if(p.type==='switch'){L.push('    '+o+') '+v+'=1; shift ;;');return}
+  const chk=p.type==='int'?'check_int':p.type==='double'?'check_num':p.type==='bool'?'check_bool':p.type==='datetime'?'check_date':'';
+  const arrDef=p.type==='string[]'&&!p.req&&p.def!=='';const pre=arrDef?'if [ "$'+v+'_SET" -eq 0 ]; then '+v+'=(); '+v+'_SET=1; fi; ':'';
+  const set=p.type==='string[]'?pre+v+'+=("$2")':v+'="$2"';
+  const seteq=p.type==='string[]'?pre+v+'+=("${1#*=}")':v+'="${1#*=}"';
+  L.push('    '+o+') need_value "$1" "$#"; '+(chk?chk+' "$1" "$2"; ':'')+set+'; shift 2 ;;');
+  L.push('    '+o+'=*) '+(chk?chk+' "'+o+'" "${1#*=}"; ':'')+seteq+'; shift ;;')});
+ if(cfg.log){L.push('    --log-file) need_value "$1" "$#"; LOG_FILE="$2"; shift 2 ;;');L.push('    --log-file=*) LOG_FILE="${1#*=}"; shift ;;');
+  L.push('    --log-level) need_value "$1" "$#"; LOG_LEVEL="$2"; shift 2 ;;');L.push('    --log-level=*) LOG_LEVEL="${1#*=}"; shift ;;')}
+ if(cfg.trans){L.push('    --transcript-file) need_value "$1" "$#"; TRANSCRIPT_FILE="$2"; shift 2 ;;');L.push('    --transcript-file=*) TRANSCRIPT_FILE="${1#*=}"; shift ;;')}
+ if(cfg.dry)L.push('    --dry-run) DRY_RUN=1; shift ;;');
+ L.push('    --) shift; break ;;');
+ L.push('    -*)'+(cfg.help?' usage >&2;':'')+' die 2 "Unknown option: $1" ;;');
+ L.push('    *) POSITIONAL+=("$1"); shift ;;');L.push('  esac');L.push('done');
+ L.push('if [ "$#" -gt 0 ]; then POSITIONAL+=("$@"); fi');L.push('');
+ // validate
+ L.push('# ---- validate ----');
+ P.filter(p=>p.req&&p.type!=='switch').forEach(p=>{const v=shVar(p.name);
+  L.push(p.type==='string[]'?'if [ "${#'+v+'[@]}" -eq 0 ]; then die 2 "Missing required option: --'+shOpt(p.name)+'"; fi':'if [ -z "${'+v+':-}" ]; then die 2 "Missing required option: --'+shOpt(p.name)+'"; fi')});
+ if(cfg.log){L.push('case "$LOG_LEVEL" in DEBUG|INFO|WARN|ERROR) ;; *) die 2 "Invalid --log-level: $LOG_LEVEL" ;; esac');
+  L.push('mkdir -p "$(dirname "$LOG_FILE")"')}
+ L.push('');
+ if(cfg.trans){L.push('# ---- transcript ----');L.push('mkdir -p "$(dirname "$TRANSCRIPT_FILE")"');L.push('exec > >(tee -a "$TRANSCRIPT_FILE") 2>&1');L.push('')}
+ L.push('# ---- main ----');
+ L.push('main() {');
+ L.push('  log INFO "Starting $SCRIPT_NAME"');
+ P.forEach(p=>{const v=shVar(p.name);
+  L.push(p.type==='string[]'?'  log DEBUG "'+shOpt(p.name)+' = $(IFS=,; echo "${'+v+'[*]-}")"':'  log DEBUG "'+shOpt(p.name)+' = ${'+v+':-}"')});
+ if(cfg.dry)L.push('  log INFO "Dry run: $([ "$DRY_RUN" -eq 1 ] && echo yes || echo no)"');
+ L.push('');L.push('  # ---- Add your code below this line ----');
+ L.push(cfg.dry?'  run echo "Replace this line with the real work."':'  echo "Replace this line with the real work."');
+ L.push('  # ---- Add your code above this line ----');L.push('}');L.push('');
+ L.push('main');
+ return L.join('\n')+'\n'}
+
+// ---------- installers
+function delim(script){let d='JF_SCRIPT_END',n=0;while(script.includes(d))d='JF_SCRIPT_END_'+(++n)+'_'+Math.random().toString(36).slice(2,8).toUpperCase();return d}
+function instSh(script,fn){const d=delim(script);return 'cat > '+shq(fn)+" <<'"+d+"'\n"+script+(script.endsWith('\n')?'':'\n')+d+'\nchmod +x '+shq(fn)+'\n'}
+function instPs(script,fn,lang){
+ // here-string terminator must start a line; a script line starting with '@ would break it
+ const safe=script.split('\n').map(l=>/^'@/.test(l)?' '+l:l).join('\n');
+ const hs="@'\n"+safe+(safe.endsWith('\n')?'':'\n')+"'@";
+ if(lang==='sh'){ // .sh must be BOM-less with LF line endings, even on Windows PowerShell 5.1
+  return '# Writes a Linux/WSL script: UTF-8 without BOM, LF line endings\n$content = '+hs+'\n'+
+  "$path = Join-Path (Get-Location).Path "+psq(fn)+'\n'+
+  '[System.IO.File]::WriteAllText($path, (($content -replace "`r`n", "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))\n'}
+ return hs+" | Set-Content -LiteralPath "+psq('.\\'+fn)+' -Encoding UTF8\n'}
+
+// ---------- UI
+function readCfg(){return {lang:document.querySelector('input[name=lang]:checked').value,name:$('name').value,author:$('author').value,desc:$('desc').value,params:getParams(),
+ log:$('o_log').checked,err:$('o_err').checked,dry:$('o_dry').checked,help:$('o_help').checked,trans:$('o_trans').checked,date:new Date().toISOString().slice(0,10)}}
+let cur={script:'',fn:''};
+function gen(){
+ const cfg=readCfg();const errs=validate(cfg);
+ if(errs.length){$('msg').textContent=errs.join(' ');$('out').textContent='';$('inst_sh').textContent='';$('inst_ps').textContent='';cur={script:'',fn:''};return}
+ $('msg').textContent='';
+ const script=cfg.lang==='ps'?genPS(cfg):genSH(cfg);
+ const fn=slug(cfg.name)+(cfg.lang==='ps'?'.ps1':'.sh');
+ cur={script,fn};$('fname').textContent='('+fn+')';
+ $('out').textContent=script;$('inst_sh').textContent=instSh(script,fn);$('inst_ps').textContent=instPs(script,fn,cfg.lang);
+}
+function copy(t,b){if(!t)return;const o=b.textContent;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>fb(t,done))}else fb(t,done)}
+function fb(t,done){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove();done()}
+$('copy').onclick=e=>copy(cur.script,e.target);
+$('copy_sh').onclick=e=>copy($('inst_sh').textContent,e.target);
+$('copy_ps').onclick=e=>copy($('inst_ps').textContent,e.target);
+$('dl').onclick=()=>{if(!cur.script)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([cur.script],{type:'text/plain'}));a.download=cur.fn;a.click()};
+$('addp').onclick=()=>{addRow();gen()};
+['name','author','desc','o_log','o_err','o_dry','o_help','o_trans','lang_ps','lang_sh'].forEach(k=>{$(k).oninput=gen;$(k).onchange=gen});
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+addRow({name:'Target',type:'string',def:'',req:true,help:'Host or item to process.'});
+addRow({name:'Count',type:'int',def:'3',req:false,help:'How many items to handle.'});
+addRow({name:'Force',type:'switch',def:'',req:false,help:'Skip optional safety checks.'});
+gen();
+</script></body></html>
