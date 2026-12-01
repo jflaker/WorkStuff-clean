@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Windows Services + Group Policy Command Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warnbg:#fdecec;--warnfg:#7a1111}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warnbg:#3a1416;--warnfg:#ffb4b4;color-scheme:dark}
+[hidden]{display:none!important}
+body{font:16px/1.5 system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+h2{font-size:1.05rem;margin:1.2rem 0 0}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.5rem}
+.chk{margin-top:.5rem}
+.chk input{width:auto}
+.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;min-height:2rem}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444;font-weight:600}
+.warn{background:var(--warnbg);color:var(--warnfg);border:1px solid #ef4444;border-radius:8px;padding:.6rem 1rem;margin:.8rem 0}
+.warn ul{margin:.2rem 0;padding-left:1.2rem}
+#notes{color:var(--hint);font-size:.9rem}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Windows Services + Group Policy Command Builder</h1>
+<p class="hint">Pick a task, fill in the form, then copy the command at the bottom into cmd.exe or PowerShell (run as Administrator for most of these). Nothing runs from this page; it only builds text, entirely in your browser.</p>
+
+<div class="grid">
+<div><label for="act">Task</label>
+<select id="act">
+<optgroup label="Windows services">
+<option value="svc-create" selected>Create a service</option>
+<option value="svc-config">Configure an existing service</option>
+<option value="svc-start">Start</option>
+<option value="svc-stop">Stop</option>
+<option value="svc-restart">Restart</option>
+<option value="svc-pause">Pause</option>
+<option value="svc-continue">Continue (resume)</option>
+<option value="svc-failure">Set recovery (failure) actions</option>
+<option value="svc-query">Query / list</option>
+<option value="svc-delete">Delete a service (destructive)</option>
+</optgroup>
+<optgroup label="Group Policy">
+<option value="gp-update">gpupdate / Invoke-GPUpdate (refresh policy)</option>
+<option value="gp-result">gpresult / Get-GPResultantSetOfPolicy (RSoP)</option>
+<option value="gp-getgpo">Get-GPO (list or inspect GPOs)</option>
+<option value="gp-backup">Backup-GPO</option>
+<option value="gp-report">Get-GPOReport (HTML or XML)</option>
+</optgroup>
+</select></div>
+<div id="styleBox" data-act="svc-create svc-config svc-start svc-stop svc-restart svc-pause svc-continue svc-query svc-delete gp-update gp-result"><label for="style">Command style</label>
+<select id="style"><option value="classic">Classic tools (sc.exe, gpupdate, gpresult)</option><option value="ps">PowerShell cmdlets</option></select></div>
+<div id="shellBox"><label for="shell">Paste into</label>
+<select id="shell"><option value="cmd">cmd.exe (Command Prompt)</option><option value="ps">PowerShell</option></select></div>
+</div>
+
+<div id="warnBox" class="warn" hidden></div>
+
+<div id="f_svc" data-act="svc-create svc-config svc-start svc-stop svc-restart svc-pause svc-continue svc-failure svc-query svc-delete">
+<h2>Service</h2>
+<div class="grid">
+<div id="nameBox"><label for="svcName">Service name (short name, not the display name)</label><input id="svcName" value="MyAppService" autocomplete="off"></div>
+<div id="compBox"><label for="comp">Remote computer (optional)</label><input id="comp" placeholder="SERVER01" autocomplete="off"></div>
+</div>
+</div>
+
+<div id="f_create" data-act="svc-create svc-config">
+<div class="grid">
+<div><label for="disp">Display name</label><input id="disp" value="My App Service"></div>
+<div><label for="desc">Description</label><input id="desc" value="Runs the My App background worker."></div>
+</div>
+<label for="exe">Executable path</label>
+<input id="exe" value="C:\Program Files\MyApp\myapp.exe" autocomplete="off">
+<label for="args">Arguments (optional)</label>
+<input id="args" value="--service" autocomplete="off">
+<p class="hint" id="binHint">The path is always wrapped in quotes, so spaces are safe. For a configure task, leave the path blank to keep the current one.</p>
+<div class="grid">
+<div><label for="startT">Startup type</label>
+<select id="startT"><option value="">(not set)</option><option value="auto">Automatic</option><option value="delayed">Automatic (delayed start)</option><option value="demand">Manual</option><option value="disabled">Disabled</option></select></div>
+<div><label for="acct">Run as</label>
+<select id="acct">
+<option value="">(default: LocalSystem on create, unchanged on configure)</option>
+<option value="localsystem">LocalSystem</option>
+<option value="localservice">NT AUTHORITY\LocalService</option>
+<option value="networkservice">NT AUTHORITY\NetworkService</option>
+<option value="gmsa">Group managed service account (gMSA), recommended for domain accounts</option>
+<option value="custom">Named account (needs a password; avoid if possible)</option>
+</select></div>
+</div>
+<div id="acctBox"><label for="acctName" id="acctLbl">Account</label><input id="acctName" placeholder="CONTOSO\svc-myapp$" autocomplete="off"></div>
+<label for="deps">Dependencies (service short names, one per line or comma separated)</label>
+<textarea id="deps" rows="2" placeholder="Tcpip&#10;Dnscache"></textarea>
+<div class="chk" id="clearDepsBox"><input type="checkbox" id="clearDeps"><label for="clearDeps">Clear all existing dependencies</label></div>
+</div>
+
+<div id="f_startargs" data-act="svc-start"><label for="startArgs">Start parameters (optional, classic sc.exe only)</label><input id="startArgs" autocomplete="off"></div>
+<div id="f_force" data-act="svc-stop svc-restart"><div class="chk"><input type="checkbox" id="forceS"><label for="forceS">Also stop dependent services (PowerShell -Force)</label></div></div>
+<div id="f_stopfirst" data-act="svc-delete"><div class="chk"><input type="checkbox" id="stopFirst" checked><label for="stopFirst">Stop the service first</label></div></div>
+<div id="f_whatif" data-act="svc-create svc-config svc-start svc-stop svc-restart svc-pause svc-continue svc-delete" data-style="ps"><div class="chk"><input type="checkbox" id="whatif"><label for="whatif">Preview only: add -WhatIf (shows what would happen, changes nothing)</label></div></div>
+
+<div id="f_fail" data-act="svc-failure">
+<h2>Recovery actions</h2>
+<div class="grid">
+<div><label for="a1">First failure</label><select id="a1"></select></div>
+<div><label for="a2">Second failure</label><select id="a2"></select></div>
+<div><label for="a3">Subsequent failures</label><select id="a3"></select></div>
+</div>
+<div class="grid">
+<div><label for="d1">Delay before first (seconds)</label><input id="d1" type="number" min="0" value="60"></div>
+<div><label for="d2">Delay before second (seconds)</label><input id="d2" type="number" min="0" value="60"></div>
+<div><label for="d3">Delay before later (seconds)</label><input id="d3" type="number" min="0" value="60"></div>
+</div>
+<div class="grid">
+<div><label for="rstDays">Reset failure count after (days; 0 = never)</label><input id="rstDays" type="number" min="0" value="1"></div>
+</div>
+<div id="runBox"><label for="runCmd">Program to run on failure</label><input id="runCmd" placeholder="C:\Scripts\notify.cmd" autocomplete="off"></div>
+<div id="rebootBox"><label for="rebootMsg">Message shown before reboot (optional)</label><input id="rebootMsg" value="The service failed and the computer will restart."></div>
+<div class="chk"><input type="checkbox" id="flag"><label for="flag">Also apply when the service stops with a non-zero exit code (failureflag)</label></div>
+</div>
+
+<div id="f_query" data-act="svc-query"><label for="qwhat">What to show</label>
+<select id="qwhat">
+<option value="status">Status (state)</option>
+<option value="ex">Status with process ID</option>
+<option value="config">Configuration (path, account, start type)</option>
+<option value="description">Description</option>
+<option value="recovery">Recovery actions</option>
+<option value="deps">Dependencies and dependents</option>
+<option value="sd">Security descriptor (SDDL)</option>
+<option value="summary">Everything above for this service (summary)</option>
+<option value="listall">List all services</option>
+<option value="listrun">List running services</option>
+</select></div>
+
+<div id="f_gpupd" data-act="gp-update">
+<h2>Policy refresh</h2>
+<div class="grid">
+<div><label for="gpTarget">Target</label><select id="gpTarget"><option value="">Computer and user</option><option value="computer">Computer only</option><option value="user">User only</option></select></div>
+<div id="gpWaitBox"><label for="gpWait">Wait seconds (/wait; 0 = don't wait, -1 = indefinitely)</label><input id="gpWait" type="number" min="-1" placeholder="default 600"></div>
+</div>
+<div class="chk"><input type="checkbox" id="gpForce"><label for="gpForce">Reapply all settings, not just changes (/force)</label></div>
+<div class="chk"><input type="checkbox" id="gpSync"><label for="gpSync">Next foreground policy runs synchronously (/sync)</label></div>
+<div class="chk"><input type="checkbox" id="gpLogoff"><label for="gpLogoff">Log off after refresh if a setting requires it (/logoff)</label></div>
+<div class="chk"><input type="checkbox" id="gpBoot"><label for="gpBoot">Restart after refresh if a setting requires it (/boot)</label></div>
+</div>
+
+<div id="f_gpres" data-act="gp-result">
+<h2>Resultant Set of Policy</h2>
+<div class="grid">
+<div><label for="grFmt">Output</label><select id="grFmt"><option value="r">Summary on screen (/r)</option><option value="v">Verbose on screen (/v)</option><option value="z">Super verbose (/z)</option><option value="h" selected>HTML report file (/h)</option><option value="x">XML report file (/x)</option></select></div>
+<div><label for="grScope">Scope</label><select id="grScope"><option value="">Both (default)</option><option value="computer">Computer settings only</option><option value="user">User settings only</option></select></div>
+</div>
+<div id="grPathBox"><label for="grPath">Report file path</label><input id="grPath" value="C:\Temp\gpresult.html" autocomplete="off"></div>
+<div id="grForceBox" class="chk"><input type="checkbox" id="grForce" checked><label for="grForce">Overwrite an existing file (/f)</label></div>
+<label for="grUser">User (optional, DOMAIN\user)</label><input id="grUser" autocomplete="off">
+</div>
+<div id="grCompBox"><label for="grComp">Remote computer (optional)</label><input id="grComp" placeholder="PC01" autocomplete="off"></div>
+
+<div id="f_gpo" data-act="gp-getgpo gp-backup gp-report">
+<h2>Group Policy Object</h2>
+<div class="grid">
+<div id="gpoNameBox"><label for="gpoName">GPO name</label><input id="gpoName" value="Default Domain Policy" autocomplete="off"></div>
+<div><label for="gpoDomain">Domain (optional)</label><input id="gpoDomain" placeholder="contoso.com" autocomplete="off"></div>
+</div>
+<div class="chk" id="gpoAllBox"><input type="checkbox" id="gpoAll"><label for="gpoAll">All GPOs in the domain</label></div>
+<div id="bkBox"><label for="bkPath">Backup folder</label><input id="bkPath" value="C:\GPOBackups" autocomplete="off">
+<label for="bkComment">Comment (optional)</label><input id="bkComment" value="Before change" autocomplete="off"></div>
+<div id="rpBox" class="grid"><div><label for="rpFmt">Report format</label><select id="rpFmt"><option value="Html">HTML</option><option value="Xml">XML</option></select></div>
+<div id="rpPathBox"><label for="rpPath">Report file path</label><input id="rpPath" value="C:\Temp\gpo-report.html" autocomplete="off"></div></div>
+</div>
+
+<p class="err" id="msg"></p>
+<label>Command(s)</label>
+<pre id="out"></pre>
+<button id="copy" type="button">Copy command(s)</button>
+<div class="chk" id="ackBox" hidden><input type="checkbox" id="ack"><label for="ack">I understand this deletes or removes something and cannot be undone from here</label></div>
+<ul id="notes"></ul>
+
+<script>
+/*LOGIC*/
+// PowerShell treats ' and the typographic quotes U+2018 U+2019 U+201A U+201B all as single quotes: double every one of them.
+// No user text is ever placed in a PowerShell double-quoted string (so U+201C U+201D U+201E and " never need handling there).
+const sq=x=>"'"+String(x).replace(/['\u2018\u2019\u201A\u201B]/g,m=>m+m)+"'";
+const clean=x=>String(x==null?'':x).replace(/[\r\n\v\f\u0085\u2028\u2029]+/g,' ').replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g,'').trim();
+const escArg=x=>x.replace(/(\\*)"/g,'$1$1\\"').replace(/(\\+)$/,'$1$1');
+const qa=x=>'"'+escArg(x)+'"';
+// cmd.exe: toggles quote state on every " (it ignores \"), so ^-escape & | < > ^ whenever cmd considers them unquoted.
+const cmdEsc=line=>{let q=false,r='';for(const ch of line){if(ch==='"'){q=!q;r+=ch}else if(!q&&'&|<>^'.indexOf(ch)>=0)r+='^'+ch;else r+=ch}return r};
+// PowerShell: run a native tool with its exact command line as ONE single-quoted string (no --% and no argument re-quoting).
+const nat=(exe,rest,extra)=>'Start-Process -FilePath '+sq(exe)+' -ArgumentList '+sq(rest)+' -NoNewWindow -Wait'+(extra||'');
+const oddQ=x=>((String(x).match(/"/g)||[]).length%2)===1;
+const PSONLY=['gp-getgpo','gp-backup','gp-report'];
+const SVC=a=>a.indexOf('svc-')===0;
+const START={auto:['auto','Automatic'],delayed:['delayed-auto','AutomaticDelayedStart'],demand:['demand','Manual'],disabled:['disabled','Disabled']};
+const FAILT=['none','restart','run','reboot'];
+function isPS(s){return s.style==='ps'||PSONLY.includes(s.act)}
+function gen(s){
+ const o={lines:[],warns:[],notes:[],errs:[],danger:false};
+ const act=s.act,ps=isPS(s),shellPS=ps||s.shell==='ps';
+ const cm=t=>(shellPS?'# ':'REM ')+t;
+ const safeName=x=>x.replace(/[^A-Za-z0-9 ._$@-]/g,'?');
+ const name=clean(s.svcName);
+ let comp=clean(s.comp).replace(/^\\+/,'');
+ if(comp&&!/^[A-Za-z0-9._-]+$/.test(comp)){o.errs.push('Remote computer name has invalid characters.');comp=''}
+ comp=(SVC(act)&&!ps)?comp:'';
+ const sc=(rest,extra)=>{const r=(comp?'\\\\'+comp+' ':'')+rest;return shellPS?nat('sc.exe',r,extra):cmdEsc('sc.exe '+r)};
+ const wi=(ps&&s.whatif)?' -WhatIf':'';
+ const L=o.lines,N=o.notes,W=o.warns;
+ if(SVC(act)&&!(act==='svc-query'&&/^list/.test(s.qwhat||''))){
+  if(!name)o.errs.push('Enter the service name.');
+  else if(/[\\\/]/.test(name))o.errs.push('A service name cannot contain \\ or /.');
+  else if(ps&&/[*?\[\]]/.test(name))o.errs.push('In PowerShell style a service name cannot contain * ? [ or ] (they are wildcards). Use the classic sc.exe style for such a name.');
+ }
+ // Classic (sc.exe / gpresult) text: a double quote is never valid in these fields and would confuse cmd.exe and sc.exe quoting.
+ if(!ps){
+  const noq=(v,label)=>{if(/"/.test(v))o.errs.push(label+' cannot contain a double quote (").')};
+  if(SVC(act)){noq(name,'The service name');noq(clean(s.acctName),'The account name');noq(clean(s.deps),'Dependencies')}
+  if(act==='svc-create'||act==='svc-config')noq(clean(s.exe).replace(/^"+|"+$/g,''),'The executable path');
+  if(act==='gp-result'){noq(clean(s.grPath),'The report path');noq(clean(s.grUser),'The user')}
+  const bal=(v,label)=>{if(oddQ(v))o.errs.push(label+' has an unbalanced double quote ("). Quotes must come in pairs.')};
+  if(act==='svc-create'||act==='svc-config')bal(clean(s.args),'The arguments');
+  if(act==='svc-start')bal(clean(s.startArgs),'The start parameters');
+  if(act==='svc-failure')bal(clean(s.runCmd),'The program to run');
+ }
+ if(act==='svc-create'||act==='svc-config'){
+  const ex=clean(s.exe).replace(/^"+|"+$/g,'');
+  if(/[<>|?*"]/.test(ex))o.errs.push('The executable path contains a character that is not allowed in a Windows path (one of < > | ? * ").');
+ }
+ const allText=[s.svcName,s.comp,s.exe,s.args,s.disp,s.desc,s.runCmd,s.rebootMsg,s.acctName,s.deps,s.startArgs,s.grPath,s.grUser,s.grComp].join(' ');
+ const winTool=SVC(act)||(act==='gp-result'&&!ps);
+ if(!shellPS&&/%/.test(allText)&&winTool)W.push('cmd.exe expands %NAME% environment variables when you paste, even inside quotes, and cannot type a literal % at the prompt. Use full literal paths, put the command in a .bat file and double the % (%%), or use the PowerShell option.');
+ if(shellPS&&/%/.test(allText)&&winTool&&!ps)N.push('Start-Process passes % through literally, so %NAME% is NOT expanded here. Use full literal paths.');
+
+ // ---------- services ----------
+ const acctVal=()=>{
+  const a=s.acct;let v='';
+  if(a==='localsystem')v='LocalSystem';
+  else if(a==='localservice')v='NT AUTHORITY\\LocalService';
+  else if(a==='networkservice')v='NT AUTHORITY\\NetworkService';
+  else if(a==='gmsa'||a==='custom'){v=clean(s.acctName);
+   if(!v)o.errs.push('Enter the account name.');
+   else if(a==='gmsa'&&!/\$$/.test(v)){v+='$';N.push('A gMSA name ends with $, so one was added.')}
+   if(a==='custom')W.push((ps&&act==='svc-create')?'A named account needs a password. PowerShell will prompt for it (Get-Credential), so it never lands in shell history. A gMSA is better when the app allows it.':'A named account needs a password. The command uses the placeholder <PASSWORD>: replace it, or better, use a gMSA, or set the password in services.msc so it never lands in shell history.');
+  }
+  return v};
+ const binVal=()=>{
+  const exe=clean(s.exe).replace(/^"+|"+$/g,'');const args=clean(s.args);
+  if(!exe){if(args)o.errs.push('Arguments need an executable path.');return ''}
+  return '"'+exe+'"'+(args?' '+args:'')};
+ const depList=()=>{if(/[\\\/]/.test(s.deps))o.errs.push('Dependency names cannot contain \\ or /.');return String(s.deps).split(/[\r\n,;]+/).map(x=>clean(x)).filter(Boolean)};
+ if(act==='svc-create'||act==='svc-config'){
+  const create=act==='svc-create';
+  const bin=binVal();
+  if(create&&!bin&&!o.errs.length)o.errs.push('Enter the executable path.');
+  const acct=acctVal();
+  const deps=depList();
+  const disp=clean(s.disp),desc=clean(s.desc);
+  const st=s.startT?START[s.startT]:null;
+  if(!ps){
+   const p=[(create?'create ':'config ')+qa(name)];
+   if(bin)p.push('binPath= '+qa(bin));
+   if(st)p.push('start= '+st[0]);
+   if(acct)p.push('obj= '+qa(acct));
+   if(s.acct==='custom')p.push('password= "<PASSWORD>"');
+   if(disp)p.push('DisplayName= '+qa(disp));
+   if(deps.length)p.push('depend= '+qa(deps.join('/')));
+   else if(!create&&s.clearDeps)p.push('depend= /');
+   if(p.length>1)L.push(sc(p.join(' ')));
+   if(desc)L.push(sc('description '+qa(name)+' '+qa(desc)));
+   if(!create&&!L.length)o.errs.push('Fill in at least one setting to change.');
+   N.push('sc.exe needs a space after each = sign (binPath= "..."), already applied. Embedded quotes in the path are escaped as \\" for you.');
+  }else{
+   let cred='';
+   if(create&&s.acct==='custom'){L.push('$cred = Get-Credential -UserName '+sq(acct)+' -Message '+sq('Service account password'));cred=' -Credential $cred'}
+   else if(create&&acct&&acct!=='LocalSystem'&&s.acct!=='custom'){L.push('$cred = New-Object System.Management.Automation.PSCredential('+sq(acct)+', (New-Object System.Security.SecureString))');cred=' -Credential $cred'}
+   if(create){
+    let c='New-Service -Name '+sq(name)+' -BinaryPathName '+sq(bin);
+    if(disp)c+=' -DisplayName '+sq(disp);
+    if(desc)c+=' -Description '+sq(desc);
+    c+=' -StartupType '+(st?st[1]:'Manual');
+    if(deps.length)c+=' -DependsOn '+deps.map(sq).join(',');
+    c+=cred+wi;L.push(c);
+    N.push('AutomaticDelayedStart needs PowerShell 7+. In Windows PowerShell 5.1 pick another startup type, or use the classic sc.exe style.');
+   }else{
+    let c='Set-Service -Name '+sq(name);
+    let any=false;
+    if(disp){c+=' -DisplayName '+sq(disp);any=true}
+    if(desc){c+=' -Description '+sq(desc);any=true}
+    if(st){c+=' -StartupType '+st[1];any=true}
+    if(any)L.push(c+wi);
+    const p=[];
+    if(bin)p.push('binPath= '+qa(bin));
+    if(acct)p.push('obj= '+qa(acct));
+    if(s.acct==='custom')p.push('password= "<PASSWORD>"');
+    if(deps.length)p.push('depend= '+qa(deps.join('/')));
+    else if(s.clearDeps)p.push('depend= /');
+    if(p.length){L.push(sc('config '+qa(name)+' '+p.join(' '),wi));N.push('Path, account and dependencies have no Set-Service parameter, so those use sc.exe, started with Start-Process so its quoting is passed through exactly as shown.'+(wi?' The -WhatIf on that line previews it too: nothing is changed.':''))}
+    if(!L.length)o.errs.push('Fill in at least one setting to change.');
+   }
+  }
+  if(!create&&ps&&s.startT==='delayed')N.push('AutomaticDelayedStart needs PowerShell 7+. In Windows PowerShell 5.1 pick another startup type, or use the classic sc.exe style.');
+  if(create)N.push('The service is created but not started. Start it with the Start task.');
+  if(s.acct===''||s.acct==='localsystem')if(create)N.push('LocalSystem has broad rights. Prefer LocalService, NetworkService or a gMSA when the app allows it.');
+ }
+ else if(act==='svc-start'||act==='svc-stop'||act==='svc-restart'||act==='svc-pause'||act==='svc-continue'){
+  const sa=clean(s.startArgs);
+  if(!ps){
+   if(act==='svc-start')L.push(sc('start '+qa(name)+(sa?' '+sa:'')));
+   else if(act==='svc-stop')L.push(sc('stop '+qa(name)));
+   else if(act==='svc-pause')L.push(sc('pause '+qa(name)));
+   else if(act==='svc-continue')L.push(sc('continue '+qa(name)));
+   else{L.push(sc('stop '+qa(name)));L.push(shellPS?'Start-Sleep -Seconds 5':'timeout /t 5 /nobreak');L.push(sc('start '+qa(name)));
+    N.push('sc.exe stop returns immediately. The 5-second pause is a guess: check with Query that the state is STOPPED before the start runs, or use the PowerShell style (Restart-Service waits).')}
+   if(act==='svc-start'&&sa)N.push('Start parameters are passed as typed (separate with spaces).');
+  }else{
+   const f=s.forceS?' -Force':'';
+   if(act==='svc-start')L.push('Start-Service -Name '+sq(name)+wi);
+   else if(act==='svc-stop')L.push('Stop-Service -Name '+sq(name)+f+wi);
+   else if(act==='svc-restart')L.push('Restart-Service -Name '+sq(name)+f+wi);
+   else if(act==='svc-pause')L.push('Suspend-Service -Name '+sq(name)+wi);
+   else L.push('Resume-Service -Name '+sq(name)+wi);
+   if(s.forceS&&(act==='svc-stop'||act==='svc-restart'))N.push('-Force also stops services that depend on this one.');
+  }
+  if(act==='svc-stop'||act==='svc-restart')W.push('Stopping or restarting a service interrupts anything using it. Check dependents first.');
+ }
+ else if(act==='svc-failure'){
+  const ty=[s.a1,s.a2,s.a3],dl=[s.d1,s.d2,s.d3];
+  const parts=[];let hasRun=false,hasReboot=false;
+  for(let i=0;i<3;i++){
+   const t=FAILT.includes(ty[i])?ty[i]:'none';
+   const dr=String(dl[i]==null?'':dl[i]).trim();
+   if(t!=='none'&&!/^\d+$/.test(dr))o.errs.push('The delay for failure '+(i+1)+' must be a whole number of seconds (0 or more).');
+   let d=parseInt(dr,10);if(!(d>=0))d=0;
+   if(t==='none')parts.push('""/0');else parts.push(t+'/'+(d*1000));
+   if(t==='run')hasRun=true;if(t==='reboot')hasReboot=true;
+  }
+  const rdr=String(s.rstDays==null?'':s.rstDays).trim();
+  if(!/^\d+$/.test(rdr))o.errs.push('Reset days must be a whole number (0 = never).');
+  let days=parseInt(rdr,10);if(!(days>=0))days=0;
+  let c='failure '+qa(name)+' reset= '+(days===0?'INFINITE':days*86400)+' actions= '+parts.join('/');
+  const rc=clean(s.runCmd);
+  if(hasRun){if(!rc)o.errs.push('Enter the program to run on failure.');else c+=' command= '+qa(rc)}
+  if(hasReboot&&clean(s.rebootMsg))c+=' reboot= '+qa(clean(s.rebootMsg));
+  L.push(sc(c));
+  if(s.flag)L.push(sc('failureflag '+qa(name)+' 1'));
+  N.push('There is no PowerShell cmdlet for recovery actions, so both styles use sc.exe. Delays are converted to milliseconds.');
+  if(hasRun)N.push('The failure program runs as LocalSystem; use a full path.');
+  if(hasReboot)W.push('A reboot action restarts the whole computer when the service fails.');
+ }
+ else if(act==='svc-query'){
+  const w=s.qwhat;
+  if(!ps){
+   const q={status:'query '+qa(name),ex:'queryex '+qa(name),config:'qc '+qa(name),description:'qdescription '+qa(name),recovery:'qfailure '+qa(name),sd:'sdshow '+qa(name),deps:'enumdepend '+qa(name)};
+   if(w==='summary'){['query','qc','qdescription','qfailure'].forEach(k=>L.push(sc(k+' '+qa(name))))}
+   else if(w==='listall')L.push(sc('query type= service state= all'));
+   else if(w==='listrun')L.push(sc('query type= service state= active'));
+   else L.push(sc(q[w]));
+   if(w==='deps')N.push('enumdepend lists services that depend on this one. The services it depends on show under Configuration (DEPENDENCIES).');
+  }else{
+   const cim="Get-CimInstance -ClassName Win32_Service -Filter "+sq("Name='"+name.replace(/\\/g,'\\\\').replace(/'/g,"\\'")+"'");
+   if(w==='status')L.push('Get-Service -Name '+sq(name)+' | Format-List Name, DisplayName, Status, StartType, CanStop, CanPauseAndContinue');
+   else if(w==='ex')L.push(cim+' | Select-Object Name, State, ProcessId | Format-List');
+   else if(w==='config')L.push(cim+' | Select-Object Name, DisplayName, State, StartMode, DelayedAutoStart, StartName, PathName | Format-List');
+   else if(w==='description')L.push(cim+' | Select-Object Name, Description | Format-List');
+   else if(w==='recovery')L.push(sc('qfailure '+qa(name)));
+   else if(w==='sd')L.push(sc('sdshow '+qa(name)));
+   else if(w==='deps'){L.push('Get-Service -Name '+sq(name)+' -RequiredServices');L.push('Get-Service -Name '+sq(name)+' -DependentServices')}
+   else if(w==='summary'){L.push('Get-Service -Name '+sq(name)+' | Format-List *');L.push(cim+' | Select-Object Name, State, StartMode, DelayedAutoStart, StartName, PathName, ProcessId, Description | Format-List');L.push(sc('qfailure '+qa(name)))}
+   else if(w==='listall')L.push('Get-Service | Sort-Object Status, Name | Format-Table Status, Name, DisplayName -AutoSize');
+   else L.push("Get-Service | Where-Object Status -eq 'Running' | Sort-Object Name | Format-Table Name, DisplayName -AutoSize");
+   if(w==='recovery'||w==='sd')N.push('No cmdlet exists for this, so sc.exe is used.');
+  }
+ }
+ else if(act==='svc-delete'){
+  o.danger=true;
+  W.push('DELETE: this removes the service definition. A running service is only marked for deletion and disappears after it stops or the computer restarts. Confirm the name and export its settings first (Query, Configuration).');
+  L.push(cm('WARNING: deletes the service '+safeName(name)+'. Check the name before running.'));
+  if(!ps){
+   if(s.stopFirst)L.push(sc('stop '+qa(name)));
+   L.push(sc('delete '+qa(name)));
+  }else{
+   if(s.stopFirst)L.push('Stop-Service -Name '+sq(name)+' -Force'+wi);
+   L.push('Remove-Service -Name '+sq(name)+wi);
+   L.push('# Windows PowerShell 5.1 has no Remove-Service. Use this line instead:');
+   L.push('# '+sc('delete '+qa(name)));
+   N.push('Remove-Service needs PowerShell 7+.');
+  }
+ }
+ // ---------- group policy ----------
+ else if(act==='gp-update'){
+  const wt=String(s.gpWait==null?'':s.gpWait).trim();
+  if(!ps){
+   let c='gpupdate';
+   if(s.gpTarget==='computer'||s.gpTarget==='user')c+=' /target:'+s.gpTarget;
+   if(s.gpForce)c+=' /force';
+   if(s.gpLogoff)c+=' /logoff';
+   if(s.gpBoot)c+=' /boot';
+   if(s.gpSync)c+=' /sync';
+   if(wt!==''){if(/^-?\d+$/.test(wt)&&parseInt(wt,10)>=-1)c+=' /wait:'+parseInt(wt,10);else o.errs.push('Wait must be -1, 0 or a positive whole number.')}
+   L.push(c);
+  }else{
+   let c='Invoke-GPUpdate';
+   const rc=clean(s.grComp).replace(/^\\+/,'');
+   if(rc){if(/^[A-Za-z0-9._-]+$/.test(rc))c+=' -Computer '+sq(rc);else o.errs.push('Remote computer name has invalid characters.')}
+   if(s.gpTarget)c+=' -Target '+(s.gpTarget==='computer'?'Computer':'User');
+   if(s.gpForce)c+=' -Force';
+   if(s.gpLogoff)c+=' -LogOff';
+   if(s.gpBoot)c+=' -Boot';
+   if(s.gpSync)c+=' -Sync';
+   c+=' -RandomDelayInMinutes 0';
+   L.push(c);
+   N.push('-RandomDelayInMinutes 0 is added because Invoke-GPUpdate otherwise waits a random delay of up to 10 minutes. Remote use needs the firewall rules for remote scheduled tasks and the GroupPolicy (RSAT) module. There is no /wait equivalent.');
+  }
+  if(s.gpBoot)W.push('/boot (-Boot) restarts the computer if a setting needs it.');
+  if(s.gpLogoff)W.push('/logoff (-LogOff) logs the user off if a setting needs it. Save open work first.');
+  N.push('Computer-scope refresh needs an elevated prompt.');
+ }
+ else if(act==='gp-result'){
+  const f=s.grFmt,path=clean(s.grPath),user=clean(s.grUser),rc=clean(s.grComp);
+  const file=(f==='h'||f==='x');
+  if(file&&!path)o.errs.push('Enter the report file path.');
+  if(rc&&!/^[A-Za-z0-9._-]+$/.test(rc))o.errs.push('Remote computer name has invalid characters.');
+  if(!ps){
+      let c=(f==='r'?'/r':f==='v'?'/v':f==='z'?'/z':f==='h'?'/h '+qa(path):'/x '+qa(path));
+   if(file&&s.grForce)c+=' /f';
+   if(s.grScope==='computer'||s.grScope==='user')c+=' /scope '+s.grScope;
+   if(user)c+=' /user '+qa(user);
+   if(rc)c+=' /s '+qa(rc);
+   L.push(shellPS?nat('gpresult.exe',c):cmdEsc('gpresult '+c));
+   if(s.grScope&&user)N.push('/scope is combined with /user here. If gpresult reports a conflict, remove one of them.');
+   N.push('/scope computer needs an elevated prompt. /h and /x write to a file; /r, /v and /z print to the console.');
+  }else{
+   const xml=f==='x';
+   let c='Get-GPResultantSetOfPolicy -ReportType '+(xml?'Xml':'Html')+' -Path '+(path?sq(path):"(Join-Path $env:TEMP '"+(xml?'rsop.xml':'rsop.html')+"')");
+   if(user)c+=' -User '+sq(user);
+   if(rc)c+=' -Computer '+sq(rc);
+   L.push(c);
+   N.push('This cmdlet runs in Windows PowerShell 5.1 only (not PowerShell 7), needs the GroupPolicy module (RSAT) and always writes an HTML or XML file. For a computer-only or user-only scope, or console output, use the classic gpresult style.');
+  }
+ }
+ else if(act==='gp-getgpo'||act==='gp-backup'||act==='gp-report'){
+  const gname=clean(s.gpoName),dom=clean(s.gpoDomain),all=s.gpoAll;
+  if(!all&&!gname)o.errs.push('Enter the GPO name or tick All GPOs.');
+  const target=all?'-All':'-Name '+sq(gname);
+  const d=dom?' -Domain '+sq(dom):'';
+  if(act==='gp-getgpo'){
+   L.push('Get-GPO '+target+d+(all?' | Sort-Object DisplayName | Format-Table DisplayName, GpoStatus, ModificationTime -AutoSize':' | Format-List DisplayName, Id, GpoStatus, CreationTime, ModificationTime, Description'));
+  }else if(act==='gp-backup'){
+   const bp=clean(s.bkPath),bc=clean(s.bkComment);
+   if(!bp)o.errs.push('Enter the backup folder.');
+   L.push('New-Item -ItemType Directory -Force -Path '+sq(bp)+' | Out-Null');
+   L.push('Backup-GPO '+target+' -Path '+sq(bp)+(bc?' -Comment '+sq(bc):'')+d);
+   N.push('Backup-GPO only reads the GPO and writes files into the folder. The folder is created if missing.');
+  }else{
+   const rp=clean(s.rpPath);
+   if(!rp)o.errs.push('Enter the report path.');
+   L.push('Get-GPOReport '+target+' -ReportType '+(s.rpFmt==='Xml'?'Xml':'Html')+(all?' -Path ':' -Path ')+sq(rp)+d);
+   if(all)N.push('With All GPOs the file holds one combined report.');
+  }
+  N.push('Needs the GroupPolicy module (RSAT: Group Policy Management Tools) and rights to read GPOs in the domain.');
+ }
+ if(shellPS&&!ps&&winTool&&o.lines.length)N.push('PowerShell classic mode starts the tool with Start-Process and passes its arguments as one exact single-quoted string (no --%), so characters like | & ; in values are passed to the tool as text and never run.');
+ return o;
+}
+/*ENDLOGIC*/
+
+const $=id=>document.getElementById(id);
+const IDS=['act','style','shell','svcName','comp','disp','desc','exe','args','startT','acct','acctName','deps','clearDeps','startArgs','forceS','stopFirst','whatif','a1','a2','a3','d1','d2','d3','rstDays','runCmd','rebootMsg','flag','qwhat','gpTarget','gpWait','gpForce','gpSync','gpLogoff','gpBoot','grFmt','grScope','grPath','grForce','grUser','grComp','gpoName','gpoDomain','gpoAll','bkPath','bkComment','rpFmt','rpPath'];
+const LBL={none:'Take no action',restart:'Restart the service',run:'Run a program',reboot:'Restart the computer'};
+['a1','a2','a3'].forEach((k,i)=>{FAILT.forEach(t=>{const op=document.createElement('option');op.value=t;op.textContent=LBL[t];$(k).appendChild(op)});$(k).value=i<2?'restart':'none'});
+function state(){const s={};IDS.forEach(k=>{const e=$(k);s[k]=e.type==='checkbox'?e.checked:e.value});s.svcName=s.svcName;return s}
+let lastText='',lastDanger=false;
+function build(){
+ const s=state(),act=s.act,ps=isPS(s);
+ // visibility
+ document.querySelectorAll('[data-act]').forEach(e=>{
+  let v=e.dataset.act.split(' ').includes(act);
+  if(v&&e.dataset.style==='ps')v=ps;
+  e.hidden=!v});
+ $('shellBox').hidden=ps||PSONLY.includes(act);
+ $('styleBox').hidden=PSONLY.includes(act);
+ $('compBox').hidden=ps||!SVC(act);
+ $('startArgs').parentNode.hidden=!(act==='svc-start'&&!ps);
+ $('f_force').hidden=!((act==='svc-stop'||act==='svc-restart')&&ps);
+ $('acctBox').hidden=!(s.acct==='gmsa'||s.acct==='custom');
+ $('acctLbl').textContent=s.acct==='gmsa'?'gMSA name (DOMAIN\\name$)':'Account (DOMAIN\\user)';
+ $('clearDepsBox').hidden=act!=='svc-config';
+ $('runBox').hidden=!(s.a1==='run'||s.a2==='run'||s.a3==='run');
+ $('rebootBox').hidden=!(s.a1==='reboot'||s.a2==='reboot'||s.a3==='reboot');
+ $('gpWaitBox').hidden=ps;
+ $('grPathBox').hidden=!(s.grFmt==='h'||s.grFmt==='x');
+ $('grForceBox').hidden=ps||!(s.grFmt==='h'||s.grFmt==='x');
+ $('grCompBox').hidden=!(act==='gp-result'||(act==='gp-update'&&ps));
+ $('gpoNameBox').hidden=s.gpoAll;
+ $('bkBox').hidden=act!=='gp-backup';
+ $('rpBox').hidden=act!=='gp-report';
+ $('binHint').hidden=!(act==='svc-create'||act==='svc-config');
+ const o=gen(s);
+ const wb=$('warnBox');
+ if(o.warns.length){wb.hidden=false;wb.innerHTML='';const u=document.createElement('ul');o.warns.forEach(w=>{const li=document.createElement('li');li.textContent=w;u.appendChild(li)});const b=document.createElement('strong');b.textContent='Warning';wb.appendChild(b);wb.appendChild(u)}else wb.hidden=true;
+ const nt=$('notes');nt.innerHTML='';o.notes.forEach(t=>{const li=document.createElement('li');li.textContent=t;nt.appendChild(li)});
+ $('msg').textContent=o.errs.join(' ');
+ lastText=o.errs.length?'':o.lines.join('\n');
+ lastDanger=o.danger;
+ $('out').textContent=lastText||'(fill in the required fields above)';
+ $('ackBox').hidden=!o.danger;
+ $('copy').disabled=!lastText||(o.danger&&!$('ack').checked);
+}
+let prevAct=$('act').value;
+$('act').onchange=()=>{const a=$('act').value;
+ if(a==='svc-create'&&prevAct!=='svc-create'){$('startT').value='auto';if(!$('exe').value){$('exe').value='C:\\Program Files\\MyApp\\myapp.exe';$('args').value='--service';$('disp').value='My App Service';$('desc').value='Runs the My App background worker.'}}
+ if(a==='svc-config'&&prevAct==='svc-create'){$('startT').value='';$('exe').value='';$('args').value='';$('disp').value='';$('desc').value=''}
+ prevAct=a;$('ack').checked=false;build()};
+IDS.forEach(k=>{const e=$(k);if(k!=='act'){e.oninput=build;e.onchange=build}});
+$('ack').onchange=build;
+function fixExt(pid,xml){const e=$(pid),v=e.value;if(/\.(html|xml)$/i.test(v))e.value=v.replace(/\.(html|xml)$/i,xml?'.xml':'.html')}
+$('grFmt').onchange=()=>{if($('grFmt').value==='h'||$('grFmt').value==='x')fixExt('grPath',$('grFmt').value==='x');build()};
+$('rpFmt').onchange=()=>{fixExt('rpPath',$('rpFmt').value==='Xml');build()};
+function copyText(t,b){
+ const done=()=>{const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)};
+ const fb=()=>{const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){}document.body.removeChild(ta)};
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,fb);else fb()}
+$('copy').onclick=e=>{if(lastText&&!(lastDanger&&!$('ack').checked))copyText(lastText,e.target)};
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('svcgpo-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('svcgpo-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+$('startT').value='auto';
+build();
+</script></body></html>
