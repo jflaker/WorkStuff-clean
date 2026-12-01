@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firewall Rule Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warnbg:#fff4d6;--warnfg:#5c4200;--err:#c62828}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warnbg:#3a2f0b;--warnfg:#ffd97a;--err:#ff6b6b;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}h2{font-size:1.15rem;margin:1.6rem 0 .3rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+input.bad{border-color:var(--err)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.5rem}
+.chk{margin-top:.5rem}.chk input,.row input{width:auto}
+.chk label,.row label{display:inline;font-weight:400;margin:0 .9rem 0 .3rem}
+.row{display:flex;flex-wrap:wrap;align-items:center;margin-top:.3rem}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:.3rem 0}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:var(--err);font-size:.9rem;min-height:0;margin:.15rem 0 0}
+.warn{background:var(--warnbg);color:var(--warnfg);border-radius:8px;padding:.6rem 1rem;margin:.5rem 0}
+.warn ul{margin:.2rem 0;padding-left:1.2rem}
+.sec{border-top:1px solid var(--bd);margin-top:1rem}
+.notes{font-size:.9rem;color:var(--hint)}.notes ul{margin:.2rem 0;padding-left:1.2rem}
+code{font-family:ui-monospace,Menlo,Consolas,monospace}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Firewall Rule Builder</h1>
+<p class="hint">Describe one rule once. The page writes the same rule for Windows <code>netsh</code>, PowerShell <code>New-NetFirewallRule</code>, Linux <code>ufw</code> and <code>iptables</code>, with the matching removal command. Nothing is run or sent anywhere; it all happens in your browser. Test on a lab machine or console session first.</p>
+
+<div class="grid">
+<div><label for="name">Rule name</label><input id="name" value="Allow HTTPS in"><p class="err" id="e_name"></p></div>
+<div><label for="dir">Direction</label><select id="dir"><option value="in">Inbound</option><option value="out">Outbound</option></select></div>
+<div><label for="action">Action</label><select id="action"><option value="allow">Allow</option><option value="block">Block</option></select></div>
+<div><label for="proto">Protocol</label><select id="proto"><option value="tcp">TCP</option><option value="udp">UDP</option><option value="icmp">ICMP</option><option value="any">Any</option></select></div>
+</div>
+<div class="row">
+<span id="blkBox" hidden><label for="blk" style="margin-left:0">Linux block style</label><select id="blk" style="width:auto"><option value="drop">DROP / deny (silent)</option><option value="reject">REJECT (sends an error back)</option></select></span>
+<span id="limBox"><input type="checkbox" id="lim"><label for="lim">ufw: rate-limit (<code>ufw limit</code>) instead of plain allow</label></span>
+</div>
+
+<div class="grid">
+<div><label for="lport">Local port(s)</label><input id="lport" placeholder="443 or 80,443,8000-8100"><p class="err" id="e_lport"></p></div>
+<div><label for="rport">Remote port(s)</label><input id="rport" placeholder="blank = any"><p class="err" id="e_rport"></p></div>
+<div><label for="laddr">Local address / CIDR</label><input id="laddr" placeholder="blank = any, e.g. 10.0.0.5"><p class="err" id="e_laddr"></p></div>
+<div><label for="raddr">Remote address / CIDR</label><input id="raddr" placeholder="blank = any, e.g. 192.168.1.0/24"><p class="err" id="e_raddr"></p></div>
+</div>
+<p class="hint">"Local" is this machine; "remote" is the other end. Ports apply to TCP and UDP only. One address or CIDR per box (IPv4 or IPv6).</p>
+
+<label>Windows profile</label>
+<div class="row"><input type="checkbox" id="p_domain" checked><label for="p_domain">Domain</label><input type="checkbox" id="p_private" checked><label for="p_private">Private</label><input type="checkbox" id="p_public" checked><label for="p_public">Public</label></div>
+<p class="err" id="e_profile"></p>
+
+<div class="grid">
+<div><label for="program">Program path (optional, Windows)</label><input id="program" placeholder="C:\Program Files\App\app.exe"><p class="err" id="e_program"></p></div>
+<div><label for="iface">Interface (optional)</label><input id="iface" placeholder="Ethernet (PowerShell) / eth0 (Linux)"><p class="err" id="e_iface"></p></div>
+<div><label for="pos">iptables position</label><select id="pos"><option value="A">Append (-A, end of chain)</option><option value="I">Insert at top (-I)</option></select></div>
+</div>
+<div class="chk"><input type="checkbox" id="enabled" checked><label for="enabled">Rule enabled (Windows; on Linux a disabled rule is output commented out)</label></div>
+
+<div id="warns"></div>
+<p class="err" id="allerr"></p>
+
+<div class="sec"><h2>Windows: netsh</h2>
+<pre id="out_netsh"></pre><button data-copy="out_netsh">Copy netsh command</button><button data-copy="rm_netsh">Copy removal</button>
+<pre id="rm_netsh"></pre><div class="notes" id="notes_netsh"></div></div>
+
+<div class="sec"><h2>Windows: PowerShell</h2>
+<pre id="out_ps"></pre><button data-copy="out_ps">Copy PowerShell command</button><button data-copy="rm_ps">Copy removal</button>
+<pre id="rm_ps"></pre><div class="notes" id="notes_ps"></div></div>
+
+<div class="sec"><h2>Linux: ufw</h2>
+<pre id="out_ufw"></pre><button data-copy="out_ufw">Copy ufw command</button><button data-copy="rm_ufw">Copy removal</button>
+<pre id="rm_ufw"></pre><div class="notes" id="notes_ufw"></div></div>
+
+<div class="sec"><h2>Linux: iptables</h2>
+<pre id="out_ipt"></pre><button data-copy="out_ipt">Copy iptables command</button><button data-copy="rm_ipt">Copy removal</button>
+<pre id="rm_ipt"></pre><div class="notes" id="notes_ipt"></div></div>
+
+<script id="logic">
+/* Pure generator logic: no DOM access, so it can be tested in Node. */
+const FW=(function(){
+ const MAXP=65535;
+ function parsePorts(s){
+  s=(s||'').trim(); if(!s||/^any$/i.test(s)) return {list:[]};
+  const list=[];
+  for(const raw of s.split(',')){
+   const t=raw.trim().replace(/\s*[-:]\s*/,'-'); let m;
+   if(!t) return {err:'Empty entry in the list (stray comma?).'};
+   if((m=/^(\d{1,5})$/.exec(t))){const n=+m[1]; if(n<1||n>MAXP) return {err:'Port '+n+' is out of range (1-65535).'}; list.push(String(n));}
+   else if((m=/^(\d{1,5})-(\d{1,5})$/.exec(t))){const a=+m[1],b=+m[2];
+    if(a<1||a>MAXP||b<1||b>MAXP) return {err:'Range '+t+' is out of range (ports are 1-65535).'};
+    if(a>b) return {err:'Range '+t+' starts higher than it ends.'};
+    list.push(a===b?String(a):a+'-'+b);}
+   else return {err:'"'+raw.trim()+'" is not a port or range (use 443 or 8000-8100, separated by commas).'};
+  }
+  return {list};
+ }
+ function isV4(s){const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  return !!m&&m.slice(1).every(x=>/^(0|[1-9]\d{0,2})$/.test(x)&&+x<=255);}
+ function isV6(s){
+  if(!/^[0-9a-fA-F:]+$/.test(s)||s.indexOf(':')<0||s.indexOf(':::')>=0) return false;
+  const d=s.split('::'); if(d.length>2) return false;
+  const g=x=>x===''?[]:x.split(':'); const all=g(d[0]).concat(d.length===2?g(d[1]):[]);
+  if(!all.every(x=>/^[0-9a-fA-F]{1,4}$/.test(x))) return false;
+  return d.length===2?all.length<=7:all.length===8;}
+ function parseAddr(s){
+  s=(s||'').trim(); if(!s||/^any$/i.test(s)) return {value:''};
+  const parts=s.split('/'); if(parts.length>2) return {err:'Use one address or one CIDR, like 10.0.0.0/24.'};
+  const a=parts[0]; let fam=isV4(a)?4:isV6(a)?6:0;
+  if(!fam) return {err:'"'+s+'" is not a valid IPv4/IPv6 address or CIDR.'};
+  if(parts.length===2){
+   if(!/^\d{1,3}$/.test(parts[1])||+parts[1]>(fam===4?32:128)) return {err:'CIDR prefix must be 0-'+(fam===4?32:128)+' for IPv'+fam+'.'};
+  }
+  return {value:s,fam};
+ }
+ const psq=s=>"'"+String(s).replace(/['\u2018\u2019\u201A\u201B]/g,c=>c+c)+"'";
+ const shq=s=>/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(s)?s:"'"+String(s).replace(/'/g,"'\\''")+"'";
+ const covers=(list,p)=>list.some(t=>{const r=t.split('-').map(Number);return r.length===1?r[0]===p:p>=r[0]&&p<=r[1];});
+ const unitCount=list=>list.reduce((n,t)=>n+(t.indexOf('-')>=0?2:1),0);
+
+ function generate(f){
+  const errors={},warnings=[];
+  const name=(f.name||'').trim();
+  if(!name) errors.name='Enter a rule name.';
+  else if(name.length>255||new TextEncoder().encode(name).length>255) errors.name='Name is too long (255 characters and 255 bytes in UTF-8 max).';
+  else if(/[\u0000-\u001f\u007f\u0085\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(name)) errors.name='Name cannot contain control characters, line breaks, or invisible/bidirectional formatting characters.';
+  else if(/[*?\[\]]/.test(name)) errors.name='Name cannot contain * ? [ or ] (PowerShell treats them as wildcards, so a verify/remove command could match other rules). Use other characters.';
+  else if(name.indexOf('"')>=0) errors.name='Name cannot contain double quotes (netsh cannot escape them). Use single quotes or none.';
+  else if(name.toLowerCase()==='all') errors.name='"all" is reserved by netsh; choose another name.';
+  const dir=f.dir==='out'?'out':'in', block=f.action==='block';
+  const proto=['tcp','udp','icmp','any'].includes(f.proto)?f.proto:'tcp';
+  const lp=parsePorts(f.lport), rp=parsePorts(f.rport);
+  if(lp.err) errors.lport=lp.err; if(rp.err) errors.rport=rp.err;
+  const la=parseAddr(f.laddr), ra=parseAddr(f.raddr);
+  if(la.err) errors.laddr=la.err; if(ra.err) errors.raddr=ra.err;
+  if(!la.err&&!ra.err&&la.fam&&ra.fam&&la.fam!==ra.fam) errors.raddr='Local and remote addresses must both be IPv4 or both IPv6.';
+  const lports=lp.list||[], rports=rp.list||[];
+  if((lports.length||rports.length)&&proto!=='tcp'&&proto!=='udp'){
+   const m='Ports only work with TCP or UDP. Pick TCP/UDP or clear the ports.';
+   if(lports.length&&!errors.lport) errors.lport=m; if(rports.length&&!errors.rport) errors.rport=m;}
+  const profiles=(f.profiles||[]).filter(x=>['domain','private','public'].includes(x));
+  if(!profiles.length) errors.profile='Select at least one Windows profile.';
+  const program=(f.program||'').trim();
+  if(program&&(/["\u0000-\u001f]/.test(program))) errors.program='Program path cannot contain double quotes or control characters.';
+  const iface=(f.iface||'').trim();
+  if(iface&&!/^[A-Za-z0-9_.:@ -]{1,64}$/.test(iface)) errors.iface='Interface may contain letters, digits, space and _ . : @ - only (64 max).';
+  if(Object.keys(errors).length) return {errors,warnings:[],out:null};
+
+  const fam=la.fam||ra.fam||0, enabled=f.enabled!==false;
+  const lim=!!f.limit&&!block, linuxBlock=f.linuxBlock==='reject'?'reject':'drop';
+  const relPorts=dir==='in'?lports:rports;
+  const noAddr=!la.value&&!ra.value, noPort=!lports.length&&!rports.length;
+
+  /* warnings */
+  if(block&&proto==='any'&&noPort&&noAddr)
+   warnings.push(dir==='in'?'This blocks ALL inbound traffic. If you apply it over SSH/RDP you will lose your session and may be locked out.':'This blocks ALL outbound traffic, including DNS and your own SSH/RDP replies. Expect to lose connectivity.');
+  else if(block&&(proto==='tcp'||proto==='any')&&!relPorts.length&&noAddr)
+   warnings.push('Blocking all '+(dir==='in'?'inbound':'outbound')+' '+(proto==='tcp'?'TCP':'traffic')+' without a '+(dir==='in'?'local':'remote')+' port includes SSH (22) and RDP (3389). You could lock yourself out.');
+  if(block&&(proto==='tcp'||proto==='any')&&relPorts.length){
+   const hit=[22,3389].filter(p=>covers(relPorts,p));
+   if(hit.length) warnings.push('This block rule covers '+hit.map(p=>p+(p===22?' (SSH)':' (RDP)')).join(' and ')+'. Do not apply it over that connection, or you may lock yourself out.');}
+  if(block&&(proto==='tcp'||proto==='any')&&!relPorts.length&&!noAddr)
+   warnings.push('This blocks all '+(proto==='tcp'?'TCP ':'')+'traffic '+(dir==='in'?'from ':'to ')+(ra.value||la.value)+'. Make sure that is not your own admin workstation.');
+  if(!block&&dir==='in'&&(proto==='tcp'||proto==='any')&&!ra.value){
+   const hit=[22,3389].filter(p=>covers(lports,p));
+   if(hit.length) warnings.push('This allows '+hit.map(p=>p+(p===22?' (SSH)':' (RDP)')).join(' and ')+' from any address. Consider limiting the remote address to your admin subnet.');}
+  if(lim&&(dir==='out'||proto!=='tcp')) warnings.push('ufw "limit" is meant for inbound TCP (for example SSH). It may be rejected or ineffective for this rule.');
+  if(lports.length&&unitCount(lports)>15||rports.length&&unitCount(rports)>15) warnings.push('ufw and iptables multiport accept at most 15 ports (a range counts as 2). Split this into several rules for Linux.');
+  const out={};
+
+  /* ---------- netsh ---------- */
+  {
+   const prof=profiles.length===3?'any':['domain','private','public'].filter(x=>profiles.includes(x)).join(',');
+   const vars=proto==='icmp'?(fam===4?['icmpv4:any,any']:fam===6?['icmpv6:any,any']:['icmpv4:any,any','icmpv6:any,any']):[proto];
+   const add=vars.map(p=>{
+    const t=['netsh advfirewall firewall add rule','name="'+name+'"','dir='+dir,'action='+(block?'block':'allow'),'enable='+(enabled?'yes':'no'),'profile='+prof,'protocol='+p];
+    if(lports.length) t.push('localport='+lports.join(',')); if(rports.length) t.push('remoteport='+rports.join(','));
+    if(la.value) t.push('localip='+la.value); if(ra.value) t.push('remoteip='+ra.value);
+    if(program) t.push('program="'+program+'"');
+    return t.join(' ');});
+   const notes=['Run in an elevated Command Prompt (Run as administrator). Rules apply immediately and persist across reboots.','Verify: netsh advfirewall firewall show rule name="'+name+'"'];
+   if(proto==='icmp'&&!fam) notes.push('ICMP creates two rules (IPv4 and IPv6) with the same name; the removal command deletes both.');
+   if(iface) notes.push('netsh has no interface-alias option (only interfacetype=lan|wireless|ras|any). The interface was left out; use the PowerShell version to scope by alias.');
+   if(program&&/%/.test(program)) notes.push('The program path contains %, which cmd.exe may expand. Use PowerShell or write the full path.');
+   if(program&&/\\$/.test(program)) notes.push('The program path ends with a backslash, which can break the closing quote in cmd.exe. Point to the .exe file itself.');
+   if(/%/.test(name)) notes.push('The name contains %, which cmd.exe may expand. Use PowerShell or rename it.');
+   out.netsh={add,rm:['netsh advfirewall firewall delete rule name="'+name+'" dir='+dir],notes};
+  }
+  /* ---------- PowerShell ---------- */
+  {
+   const prof=profiles.length===3?'Any':['Domain','Private','Public'].filter(x=>profiles.includes(x.toLowerCase())).join(',');
+   const portList=l=>l.map(psq).join(',');
+   const vars=proto==='icmp'?(fam===4?['ICMPv4']:fam===6?['ICMPv6']:['ICMPv4','ICMPv6']):[proto==='any'?null:proto.toUpperCase()];
+   const add=vars.map(p=>{
+    const t=['New-NetFirewallRule -DisplayName '+psq(name),'-Direction '+(dir==='in'?'Inbound':'Outbound'),'-Action '+(block?'Block':'Allow')];
+    if(p) t.push('-Protocol '+p);
+    if(lports.length) t.push('-LocalPort '+portList(lports)); if(rports.length) t.push('-RemotePort '+portList(rports));
+    if(la.value) t.push('-LocalAddress '+psq(la.value)); if(ra.value) t.push('-RemoteAddress '+psq(ra.value));
+    t.push('-Profile '+prof); if(program) t.push('-Program '+psq(program)); if(iface) t.push('-InterfaceAlias '+psq(iface));
+    t.push('-Enabled '+(enabled?'True':'False'));
+    return t.join(' ');});
+   /* name is validated to contain no * ? [ ]; Escape() is belt-and-braces so the match can never be wider than the exact name */
+   const g='Get-NetFirewallRule -DisplayName ([WildcardPattern]::Escape('+psq(name)+'))';
+   const notes=['Run in an elevated PowerShell. Rules apply immediately and persist. Ports are quoted on purpose: unquoted 8000-8100 would be evaluated as subtraction.','Verify: '+g+' | Format-Table DisplayName,Enabled,Direction,Action'];
+   if(proto==='icmp'&&!fam) notes.push('ICMP creates two rules (IPv4 and IPv6) with the same display name; the removal command removes both.');
+   out.ps={add,rm:[g+' | Format-Table DisplayName,Direction,Action   # preview what will be removed',g+' | Remove-NetFirewallRule'],notes};
+  }
+  /* ---------- ufw ---------- */
+  const cm=enabled?'':'# ';
+  const linuxNotes=[];
+  if(!enabled) linuxNotes.push('Rule is marked disabled: Linux has no disabled state, so the command is commented out.');
+  if(program) linuxNotes.push('Program path is Windows-only and was ignored.');
+  const ifaceL=iface&&iface.indexOf(' ')<0?iface:'';
+  if(iface&&!ifaceL) linuxNotes.push('Interface names on Linux cannot contain spaces; the interface was left out.');
+  {
+   const notes=linuxNotes.slice(); let add,rm;
+   if(proto==='icmp'){
+    const f6=fam===6, rf=f6?'/etc/ufw/before6.rules':'/etc/ufw/before.rules', ch='ufw'+(f6?'6':'')+'-before-'+(dir==='in'?'input':'output');
+    const ruleLine='-A '+ch+' -p '+(f6?'icmpv6 --icmpv6-type echo-request':'icmp --icmp-type echo-request')+(ra.value&&dir==='in'?' -s '+ra.value:'')+(la.value&&dir==='in'?' -d '+la.value:'')+(dir==='out'?(la.value?' -s '+la.value:'')+(ra.value?' -d '+ra.value:''):'')+' -j '+(block?'DROP':'ACCEPT');
+    /* default before.rules accepts echo-request early in ufw-before-input; default before6.rules does so in both ufw6-before-input and ufw6-before-output */
+    if(block&&(dir==='in'||f6)){
+     const accept='-A '+ch+' -p '+(f6?'icmpv6 --icmpv6-type echo-request':'icmp --icmp-type echo-request')+' -j ACCEPT';
+     add=['# ufw has no ICMP option on the command line. Edit '+rf+' instead.',
+      '# The default file ALREADY contains this earlier line in the '+ch+' chain (under "ok icmp codes for '+(dir==='in'?'INPUT':'OUTPUT')+'"):',
+      '#   '+accept,
+      '# iptables stops at the first match, so a DROP added above COMMIT is never reached. Insert this line BEFORE that '+ch+' echo-request',
+      '# ACCEPT line (or change that existing ACCEPT to -j DROP):',
+      '#   '+ruleLine,
+      '# then: sudo ufw reload   and test with ping from another host'];
+     if(f6) notes.push('Do not block all ICMPv6: IPv6 needs neighbour discovery and other ICMPv6 types. Only the echo-request line is touched here; leave the other ACCEPT lines as they are.');
+    } else {
+     add=['# ufw has no ICMP option on the command line. Edit '+rf+' (above the final COMMIT) instead:',
+      '#   '+ruleLine,
+      '# then: sudo ufw reload'];
+    }
+    rm=['# Remove the line you added to '+rf+' (or restore the original ACCEPT line if you changed it), then: sudo ufw reload'];
+    notes.push(f6?'IPv4 ICMP lives in /etc/ufw/before.rules instead.':'For IPv6 ICMP use /etc/ufw/before6.rules with ufw6-before-'+(dir==='in'?'input':'output')+' and -p icmpv6 --icmpv6-type echo-request'+(block?', placed before the existing echo-request ACCEPT there too.':'.'));
+    notes.push('This rule matches echo-request only (ping). Adjust the type as needed; other ICMP types are not touched.');
+   } else {
+    const act=block?(linuxBlock==='reject'?'reject':'deny'):(lim?'limit':'allow');
+    const t=['sudo','ufw',act,dir]; if(ifaceL) t.push('on',ifaceL); if(proto!=='any') t.push('proto',proto);
+    const clause=(kw,addr,ports)=>{const c=[kw,addr||'any']; if(ports.length) c.push('port',ports.join(',').replace(/-/g,':')); return c;};
+    const src=dir==='in'?{a:ra.value,p:rports}:{a:la.value,p:lports}, dst=dir==='in'?{a:la.value,p:lports}:{a:ra.value,p:rports};
+    if(!(src.a||src.p.length)&&!(dst.a||dst.p.length)) t.push('from','any','to','any');
+    else{ if(src.a||src.p.length) t.push(...clause('from',src.a,src.p)); if(dst.a||dst.p.length) t.push(...clause('to',dst.a,dst.p)); }
+    const spec=t.map(shq).join(' ');
+    add=[cm+spec+' comment '+shq(name)];
+    rm=[cm+spec.replace('ufw '+act,'ufw delete '+act)];
+    if(rports.length&&lports.length) notes.push('Multiple ports on both source and destination may be refused by ufw; split into separate rules if so.');
+   }
+   notes.push('Persist: ufw saves rules automatically and re-applies them at boot while ufw is enabled. Check with: sudo ufw status numbered (or verbose). Enable with sudo ufw enable (allow SSH first: sudo ufw allow 22/tcp).');
+   notes.push('You can also delete by number: sudo ufw status numbered, then sudo ufw delete <number>.');
+   out.ufw={add,rm,notes};
+  }
+  /* ---------- iptables ---------- */
+  {
+   const notes=linuxNotes.slice(); const v6=fam===6, bin=v6?'ip6tables':'iptables', chain=dir==='in'?'INPUT':'OUTPUT';
+   const t=[]; if(ifaceL) t.push(dir==='in'?'-i':'-o',ifaceL);
+   t.push('-p',proto==='any'?'all':proto==='icmp'?(v6?'ipv6-icmp':'icmp'):proto);
+   const s=dir==='in'?ra.value:la.value, d=dir==='in'?la.value:ra.value;
+   if(s) t.push('-s',s); if(d) t.push('-d',d);
+   const sp=dir==='in'?rports:lports, dp=dir==='in'?lports:rports;
+   const portArgs=(opt,l)=>{ if(!l.length) return; const v=l.join(',').replace(/-/g,':');
+     if(l.length>1) t.push('-m','multiport','--'+opt+'s',v); else t.push('--'+opt,v); };
+   portArgs('sport',sp); portArgs('dport',dp);
+   t.push('-m','comment','--comment',name,'-j',block?(linuxBlock==='reject'?'REJECT':'DROP'):'ACCEPT');
+   const spec=t.map(shq).join(' ');
+   const verb=f.pos==='I'?'-I '+chain:'-A '+chain;
+   out.ipt={add:[cm+'sudo '+bin+' '+verb+' '+spec],rm:[cm+'sudo '+bin+' -D '+chain+' '+spec],notes};
+   if(!fam) notes.push(proto==='icmp'?'This is the IPv4 rule. For IPv6 repeat it with ip6tables and -p ipv6-icmp.':'No address given, so this is the IPv4 rule only. For IPv6 repeat it with ip6tables.');
+   if(proto==='icmp'&&block&&(dir==='in'||fam===6)) notes.push('If ufw is active, its chain ('+(v6?'ufw6-':'ufw-')+'before-'+(dir==='in'?'input':'output')+') already accepts echo-request before this rule can be reached. Use -I (insert at top), or see the ufw section.');
+   if(!f.pos||f.pos==='A') notes.push('-A appends after existing rules: an earlier DROP/REJECT or a default-deny policy ordering can still win. Use "Insert at top" (-I) when order matters.');
+   notes.push('Not persistent: rules vanish on reboot until saved. Debian/Ubuntu: sudo apt install iptables-persistent, then sudo netfilter-persistent save. RHEL-family: sudo service iptables save (or sudo sh -c \'iptables-save > /etc/sysconfig/iptables\').');
+   notes.push('Verify: sudo '+bin+' -L '+chain+' -n -v --line-numbers   (or sudo '+bin+' -S '+chain+'). On hosts managed by ufw or firewalld, prefer their own tools so rules are not overwritten.');
+  }
+  return {errors,warnings,out};
+ }
+ return {generate,parsePorts,parseAddr,psq,shq};
+})();
+if(typeof module!=='undefined') module.exports=FW;
+</script>
+
+<script id="ui">
+(function(){
+ const $=id=>document.getElementById(id);
+ const ids=['name','dir','action','proto','lport','rport','laddr','raddr','program','iface','pos','blk'];
+ const FIELD={name:'name',lport:'lport',rport:'rport',laddr:'laddr',raddr:'raddr',program:'program',iface:'iface'};
+ function read(){
+  const f={}; ids.forEach(i=>f[i]=$(i).value);
+  f.linuxBlock=f.blk; f.limit=$('lim').checked; f.enabled=$('enabled').checked;
+  f.profiles=['domain','private','public'].filter(p=>$('p_'+p).checked); return f;
+ }
+ function show(id,lines){ $(id).textContent=lines.join('\n'); }
+ function notes(id,arr){ const el=$(id); el.textContent=''; if(!arr.length) return; const ul=document.createElement('ul');
+  arr.forEach(n=>{const li=document.createElement('li'); li.textContent=n; ul.appendChild(li);}); el.appendChild(ul); }
+ function build(){
+  $('blkBox').hidden=$('action').value!=='block'; $('limBox').hidden=$('action').value!=='allow';
+  const r=FW.generate(read());
+  Object.keys(FIELD).forEach(k=>{$('e_'+k).textContent=r.errors[k]||''; $(k).classList.toggle('bad',!!r.errors[k]);});
+  $('e_profile').textContent=r.errors.profile||'';
+  const ok=!Object.keys(r.errors).length;
+  $('allerr').textContent=ok?'':'Fix the highlighted fields to generate the commands.';
+  const w=$('warns'); w.textContent='';
+  if(r.warnings.length){const d=document.createElement('div'); d.className='warn'; const b=document.createElement('strong'); b.textContent='Warning'; d.appendChild(b);
+   const ul=document.createElement('ul'); r.warnings.forEach(x=>{const li=document.createElement('li'); li.textContent=x; ul.appendChild(li);}); d.appendChild(ul); w.appendChild(d);}
+  document.querySelectorAll('[data-copy]').forEach(b=>b.disabled=!ok);
+  ['netsh','ps','ufw','ipt'].forEach(k=>{
+   if(ok){show('out_'+k,r.out[k].add); show('rm_'+k,r.out[k].rm); notes('notes_'+k,r.out[k].notes);}
+   else{show('out_'+k,['(waiting for valid input)']); show('rm_'+k,['']); notes('notes_'+k,[]);}
+  });
+ }
+ function copy(text,btn){
+  const done=()=>{const o=btn.textContent; btn.textContent='Copied'; setTimeout(()=>btn.textContent=o,1200);};
+  const fb=()=>{const t=document.createElement('textarea'); t.value=text; t.style.position='fixed'; t.style.opacity='0'; document.body.appendChild(t); t.select();
+   try{document.execCommand('copy'); done();}catch(e){} document.body.removeChild(t);};
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done,fb); else fb();
+ }
+ document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy($(b.dataset.copy).textContent,b));
+ document.querySelectorAll('input,select').forEach(e=>{e.addEventListener('input',build); e.addEventListener('change',build);});
+ build();
+ /* theme */
+ (function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('fw-theme')}catch(e){}
+  if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('fw-theme',v)}catch(e){}}
+  set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+})();
+</script>
+</body></html>
