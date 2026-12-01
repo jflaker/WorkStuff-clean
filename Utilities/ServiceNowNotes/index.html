@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ServiceNow Ticket Note Templates</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2330;--card:#fff;--bd:#c8ced8;--hint:#586174;--btn:#2563eb;--btn2:#475569;--pre:#0f172a;--prefg:#e2e8f0;--ok:#15803d}
+[data-theme="dark"]{--bg:#12151c;--fg:#e4e8f0;--card:#1c212c;--bd:#3a4252;--hint:#9aa4b8;--btn:#3b82f6;--btn2:#64748b;--pre:#080b11;--prefg:#e2e8f0;--ok:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;gap:1rem;align-items:flex-start;justify-content:space-between;padding:1rem 1rem 0;max-width:1200px;margin:0 auto}
+h1{font-size:1.5rem;margin:.2rem 0}
+h2{font-size:1.05rem;margin:.2rem 0 .5rem}
+.hint{color:var(--hint);font-size:.9rem;margin:.2rem 0}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:1rem;max-width:1200px;margin:0 auto}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:1rem}
+.preview{position:sticky;top:.5rem;align-self:start}
+@media(max-width:860px){.preview{position:static}}
+label{display:block;margin:.7rem 0 .2rem;font-weight:600;font-size:.95rem}
+input,select,textarea{width:100%;padding:.45rem .55rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+textarea{min-height:4.5rem;resize:vertical}
+.row{display:flex;gap:.4rem;align-items:center}
+.row input{flex:1}
+.chk{display:flex;align-items:center;gap:.5rem;margin:.25rem 0;font-weight:400}
+.chk input{width:auto}
+.top{display:grid;grid-template-columns:2fr 1fr;gap:.6rem}
+@media(max-width:520px){.top{grid-template-columns:1fr}}
+button{padding:.45rem .9rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer}
+button.sec{background:var(--btn2)}
+button.small{padding:.45rem .6rem;white-space:nowrap}
+#theme{background:var(--btn2);white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0;align-items:center}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-word;font:14px/1.45 ui-monospace,Consolas,monospace;min-height:8rem;margin:.4rem 0}
+#status{color:var(--ok);font-size:.9rem}
+.warn{font-size:.85rem;color:var(--hint);border-left:3px solid var(--bd);padding-left:.6rem;margin:.6rem 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+<div>
+<h1>ServiceNow Ticket Note Templates</h1>
+<p class="hint">Pick a template, fill in the fields, then copy the plain-text note into the ticket. Runs only in your browser. Nothing is sent or stored except your dark mode choice. Never paste passwords or other secrets into a note.</p>
+</div>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+</header>
+<main>
+<section class="card" aria-label="Template and fields">
+<div class="top">
+<div><label for="tpl" style="margin-top:0">Template</label><select id="tpl"></select></div>
+<div><label for="mode" style="margin-top:0">Note type</label>
+<select id="mode"><option value="work">Work note (internal)</option><option value="cust">Customer-visible comment</option></select></div>
+</div>
+<p class="hint" id="desc"></p>
+<div id="fields"></div>
+<div class="bar">
+<button id="now" type="button" class="sec">Insert date/time</button>
+<button id="clear" type="button" class="sec">Clear fields</button>
+</div>
+<p class="hint">"Insert date/time" adds the current local date and time to the end of Additional notes (work notes only). Fields marked with Now fill in just that field. Required fields left blank show as a &lt;placeholder&gt; in the note so you can spot them.</p>
+</section>
+<section class="card preview" aria-label="Preview">
+<h2>Preview</h2>
+<pre id="out" aria-live="polite"></pre>
+<div class="bar">
+<button id="copy" type="button">Copy note</button>
+<label class="chk" style="margin:0"><input type="checkbox" id="hdr" checked> Include title line</label>
+<span id="status" role="status"></span>
+</div>
+<div class="warn">Paste into Work notes or Additional comments (Customer visible) in ServiceNow. Customer-visible text is shown to the requester, so review it before saving.</div>
+</section>
+</main>
+<script>
+(function(){
+'use strict';
+var STAMP='YYYY-MM-DD HH:MM';
+function F(k,l,t,o){o=o||{};o.k=k;o.l=l;o.t=t;return o;}
+function T(k,l,p,o){o=o||{};o.p=p;return F(k,l,'text',o);}
+function S(k,l,opts,o){o=o||{};o.opts=opts;return F(k,l,'select',o);}
+function A(k,l,p,o){o=o||{};o.p=p;return F(k,l,'textarea',o);}
+function D(k,l,o){o=o||{};o.p='<date/time>';return F(k,l,'dt',o);}
+function C(k,l,opts,o){o=o||{};o.opts=opts;return F(k,l,'chk',o);}
+var KEEP=/^(Teams|Outlook|Intune|Windows|Active|Directory|Word|Excel|PowerPoint|Microsoft)$/;
+function lc(s){return String(s||'').split(' ').map(function(w){
+  var core=w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,'');
+  if(/[A-Z].*[A-Z]|\d/.test(core)||KEEP.test(core))return w;
+  return w.toLowerCase();}).join(' ');}
+
+var TEMPLATES=[
+{id:'pwreset',name:'Password reset / account unlock',desc:'Reset, unlock or re-enable an account after identity verification. Never record the password itself.',
+ fields:[
+  T('user','Username','<username>'),
+  S('issue','Issue reported',['Forgot password','Password expired','Account locked out','Account disabled (inactivity)','MFA / authenticator reset']),
+  T('sys','System / application','<system>',{d:'Active Directory / Windows sign-in'}),
+  S('verify','Identity verified by',['Employee ID and manager callback','Security questions','Callback to number on file','In person with badge','Other (see notes)']),
+  S('action','Action taken',['Password reset (temporary, change required at next sign-in)','Account unlocked','Account re-enabled','MFA methods reset, user to re-register','Self-service reset walked through with user']),
+  S('deliv','Temporary credential delivered by',['Verbal on verified callback','Secure one-time link','Self-service portal','Not applicable']),
+  S('test','Result',['User signed in successfully','Not yet confirmed','User unable to sign in, still investigating']),
+  D('when','Completed at')],
+ work:function(c){return [c.kv('User','user'),c.kv('Issue','issue'),c.kv('System','sys'),c.kv('Identity verified by','verify'),c.kv('Action taken','action'),c.kv('Credential delivered by','deliv'),'No credentials recorded in this ticket.',c.kv('Result','test'),c.kv('Completed at','when')];},
+ cust:function(c){return ['Your account ('+c.v.user+') has been updated: '+lc(c.v.action)+'.','Please sign in and choose a new password if prompted. If you still cannot sign in, reply to this ticket and we will follow up.'];}},
+
+{id:'newhire',name:'New hire setup',desc:'Account, device and access provisioning for a new employee, with a checklist.',
+ fields:[
+  T('name','New hire','<employee name>'),
+  T('user','Username','<username>'),
+  T('mgr','Manager','<manager name>'),
+  T('dept','Department / location','<department>'),
+  D('start','Start date'),
+  T('dev','Device (asset tag)','<asset tag>'),
+  C('chk','Setup checklist',['AD account created','Mailbox licensed (M365)','Groups and distribution lists added','Device imaged and enrolled','Software baseline installed','VPN / MFA enrolled','Peripherals handed over','Welcome instructions sent to manager'],{d:[0,1,2]}),
+  A('open','Open items','<none>',{opt:true})],
+ work:function(c){return [c.kv('New hire','name'),c.kv('Username','user'),c.kv('Manager','mgr'),c.kv('Department / location','dept'),c.kv('Start date','start'),c.kv('Device','dev'),'Checklist:',c.ck('chk'),c.kv('Open items','open')];},
+ cust:function(c){return ['Setup for '+c.v.name+' (start date '+c.v.start+') is in progress.','Completed so far: '+(c.on('chk').join('; ')||'nothing yet')+'.','We will update this ticket when everything is ready.'];}},
+
+{id:'software',name:'Software install / SCCM deployment',desc:'Software installed manually or through SCCM / MECM / Intune, with detection and result.',
+ fields:[
+  T('host','Hostname','<hostname>'),
+  T('user','User','<username>'),
+  T('app','Application and version','<application> <version>'),
+  S('method','Method',['SCCM / MECM deployment (Software Center)','Intune deployment (Company Portal)','Manual install (admin)','Remote script','Other (see notes)']),
+  T('coll','Collection / deployment','<collection or deployment name>',{opt:true}),
+  S('lic','License',['Not required','Available, assigned to user','Pending approval','Request needed']),
+  S('res','Result',['Installed and launched successfully','Installed, awaiting user confirmation','Failed (see notes)','Deployment pending, device not yet checked in']),
+  A('log','Log or error details','<log path / error code>',{opt:true}),
+  D('when','Completed at')],
+ work:function(c){return [c.kv('Hostname','host'),c.kv('User','user'),c.kv('Application','app'),c.kv('Method','method'),c.kv('Collection / deployment','coll'),c.kv('License','lic'),c.kv('Result','res'),c.kv('Log / error','log'),c.kv('Completed at','when')];},
+ cust:function(c){
+  var a=c.v.app,h=c.v.host,i=c.idx('res');
+  if(i===0)return [a+' has been installed on '+h+' and is ready to use.','If it does not appear after a restart, open Software Center or Company Portal and check for it there, then reply to this ticket.'];
+  if(i===1)return [a+' has been installed on '+h+'.','Please open it and reply to this ticket to let us know it works for you.'];
+  if(i===2)return ['We were unable to complete the installation of '+a+' on '+h+'. We are looking into it further and will update this ticket.'];
+  return ['The installation of '+a+' on '+h+' has been scheduled, but your computer has not received it yet.','Please keep it connected to the network and restart it. The install should then start on its own. Reply to this ticket if it does not.'];}},
+
+{id:'hardware',name:'Hardware swap / repair',desc:'Device replaced, repaired or sent for service. Includes asset tags and data handling.',
+ fields:[
+  T('user','User','<username>'),
+  T('old','Old device (asset / serial)','<old asset tag / serial>'),
+  T('new','Replacement device (asset / serial)','<new asset tag / serial>',{opt:true}),
+  S('type','Device type',['Laptop','Desktop','Monitor','Dock','Keyboard / mouse','Headset','Mobile device','Other']),
+  A('fault','Fault description','<symptoms>'),
+  S('action','Action',['Swapped for replacement','Repaired on site','Sent to vendor / depot (RMA)','Parts ordered','No fault found']),
+  S('data','Data handling',['Profile / data migrated','User data backed up','Not applicable','Drive retained / wiped per policy']),
+  T('rma','RMA / vendor reference','<RMA number>',{opt:true}),
+  D('when','Completed at')],
+ work:function(c){return [c.kv('User','user'),c.kv('Device type','type'),c.kv('Old device','old'),c.kv('Replacement device','new'),c.kv('Fault','fault'),c.kv('Action','action'),c.kv('Data handling','data'),c.kv('RMA / vendor reference','rma'),c.kv('Completed at','when')];},
+ cust:function(c){return ['Update on your '+(c.idx('type')===7?'device':lc(c.v.type))+': '+lc(c.v.action)+'.',c.v.fault?'Reported issue: '+c.v.fault:'','Please let us know if the problem returns.'];}},
+
+{id:'vpn',name:'VPN / network issue',desc:'Connectivity troubleshooting for VPN, Wi-Fi or wired network problems.',
+ fields:[
+  T('user','User','<username>'),
+  T('host','Hostname','<hostname>'),
+  S('loc','Location',['Remote / home network','On site, wired','On site, Wi-Fi','Public network','Unknown']),
+  S('sym','Symptom',['VPN will not connect','VPN connects but no resources','Slow connection','Intermittent drops','No network at all','DNS / name resolution failure','Wi-Fi will not join']),
+  A('err','Error message','<exact error text>',{opt:true}),
+  C('chk','Steps tried',['Restarted VPN client','Rebooted device','Tested other network / hotspot','Checked IP, DNS and gateway','Flushed DNS / renewed IP','Verified MFA and account status','Reinstalled / repaired VPN client','Checked firewall / proxy']),
+  S('res','Outcome',['Resolved','Improved, monitoring','Not resolved, escalating','Waiting on user']),
+  A('cause','Cause / next step','<cause or next step>')],
+ work:function(c){return [c.kv('User','user'),c.kv('Hostname','host'),c.kv('Location','loc'),c.kv('Symptom','sym'),c.kv('Error','err'),'Steps tried:',c.ck('chk'),c.kv('Outcome','res'),c.kv('Cause / next step','cause')];},
+ cust:function(c){return ['We looked into your connection issue ('+lc(c.v.sym)+'). Outcome: '+lc(c.v.res)+'.','If it happens again, please note the time and any error message and reply to this ticket.'];}},
+
+{id:'printer',name:'Printer issue',desc:'Print queue, driver, or device problems.',
+ fields:[
+  T('user','User','<username>'),
+  T('ptr','Printer name / queue','<printer name>'),
+  T('loc','Location','<building / floor / room>',{opt:true}),
+  S('sym','Symptom',['Job stuck in queue','Cannot find / add printer','Prints blank or garbled','Paper jam / hardware error','Out of toner / supplies','Scan-to-email not working','Access / permissions error']),
+  S('act','Action taken',['Cleared queue and restarted spooler','Re-added printer / reinstalled driver','Power-cycled printer','Physical fix on site','Supplies replaced','Opened vendor / service call','No action possible yet']),
+  S('res','Result',['Test page printed successfully','Resolved, awaiting user confirmation','Not resolved']),
+  T('ref','Vendor service ref','<service call number>',{opt:true})],
+ work:function(c){return [c.kv('User','user'),c.kv('Printer','ptr'),c.kv('Location','loc'),c.kv('Symptom','sym'),c.kv('Action taken','act'),c.kv('Result','res'),c.kv('Vendor service ref','ref')];},
+ cust:function(c){return ['Regarding printer '+c.v.ptr+': '+lc(c.v.act)+'. Result: '+lc(c.v.res)+'.','Please try printing again and reply to this ticket if the issue continues.'];}},
+
+{id:'m365',name:'M365 / Outlook issue',desc:'Mailbox, Outlook client, Teams, OneDrive and licensing issues.',
+ fields:[
+  T('user','User','<username>'),
+  S('app','Application',['Outlook (desktop)','Outlook on the web','Outlook mobile','Teams','OneDrive / SharePoint','Word / Excel / PowerPoint','Licensing / activation','Shared mailbox / calendar']),
+  A('sym','Symptom','<what the user sees>'),
+  C('chk','Steps tried',['Restarted application','Signed out and back in','Tested in web version','Recreated Outlook profile','Cleared cached credentials','Repaired Office installation','Checked license assignment','Checked mailbox / admin center','Checked service health']),
+  A('find','Findings / cause','<findings>'),
+  S('res','Outcome',['Resolved','Workaround in place','Not resolved, escalating','Waiting on user'])],
+ work:function(c){return [c.kv('User','user'),c.kv('Application','app'),c.kv('Symptom','sym'),'Steps tried:',c.ck('chk'),c.kv('Findings','find'),c.kv('Outcome','res')];},
+ cust:function(c){return ['We reviewed the issue with '+c.v.app+'. Outcome: '+lc(c.v.res)+'.','Please reply to this ticket if you see it again.'];}},
+
+{id:'escalate',name:'Escalation / handoff to another group',desc:'Hand a ticket to another assignment group with everything they need to avoid re-asking the user.',
+ fields:[
+  T('grp','Escalated to group','<assignment group>'),
+  S('why','Reason',['Needs higher-level access','Outside Service Desk scope','Suspected defect / outage','Vendor involvement needed','Security review needed','Change request required']),
+  S('pri','Impact / urgency',['Single user, low','Single user, high (cannot work)','Multiple users','Business-critical service']),
+  T('user','Affected user','<username>'),
+  T('host','Hostname / CI','<hostname>',{opt:true}),
+  A('sum','Issue summary','<summary of issue>'),
+  A('done','Already tried','<steps already tried>'),
+  A('ask','What is needed from the next group','<specific ask>'),
+  S('ctc','User informed of handoff',['Yes','Not yet']),
+  T('rel','Related tickets','<INC/CHG/PRB number>',{opt:true})],
+ work:function(c){return [c.kv('Escalated to','grp'),c.kv('Reason','why'),c.kv('Impact / urgency','pri'),c.kv('Affected user','user'),c.kv('Hostname / CI','host'),c.kv('Issue summary','sum'),c.kv('Already tried','done'),c.kv('Needed from next group','ask'),c.kv('Related tickets','rel'),c.kv('User informed','ctc')];},
+ cust:function(c){return ['Your ticket has been passed to the '+c.v.grp+' team, who can take it further. You do not need to repeat anything: they have our notes.','We will update this ticket as soon as there is progress.'];}},
+
+{id:'pending',name:'Waiting on user / pending',desc:'Place a ticket on hold while waiting for the user or another party, with the follow-up date.',
+ fields:[
+  T('user','User','<username>'),
+  S('wait','Waiting on',['User response','User availability (scheduled time)','User to restart / test','Approval','Third party / vendor','Parts / hardware','Change window']),
+  A('need','What is needed','<information or action needed>'),
+  D('fu','Follow-up by'),
+  S('state','Ticket state set to',['Pending (awaiting caller)','Pending (awaiting vendor)','Pending (awaiting change)','On hold']),
+  S('auto','Auto-close notice given',['Yes, will close after no response','No'])],
+ work:function(c){return [c.kv('User','user'),c.kv('Waiting on','wait'),c.kv('Needed','need'),c.kv('Follow-up by','fu'),c.kv('State set to','state'),c.kv('Auto-close notice','auto')];},
+ cust:function(c){return ['We are waiting on: '+lc(c.v.wait)+'.','What we need: '+c.v.need,('Please reply by '+c.v.fu+'. '+(c.v.auto.indexOf('Yes')===0?'If we do not hear back, the ticket may be closed, and you can reopen it at any time.':'')).replace(/\s+$/,'')];}},
+
+{id:'resolve',name:'Resolution / close notes',desc:'Final resolution note with close code, cause and confirmation.',
+ fields:[
+  T('user','User','<username>'),
+  A('issue','Issue','<original issue>'),
+  S('cat','Cause category',['User error / training','Software configuration','Software defect','Hardware failure','Network / connectivity','Account / access','Third-party / vendor','Policy / request fulfilled','Unable to reproduce']),
+  A('cause','Cause detail','<root cause>'),
+  A('fix','Resolution steps','<what was done>'),
+  S('code','Close code',['Solved (permanently)','Solved (work around)','Solved remotely','Solved (user instruction)','Not solved (not reproducible)','Not solved (too costly)','Closed / resolved by caller']),
+  S('conf','Confirmation',['User confirmed fixed','No response, closing per policy','Verified by analyst']),
+  T('rel','Related KB / problem / change','<KB or PRB number>',{opt:true}),
+  T('time','Time spent','<minutes>',{opt:true})],
+ work:function(c){return ['Resolution notes',c.kv('User','user'),c.kv('Issue','issue'),c.kv('Cause category','cat'),c.kv('Cause','cause'),c.kv('Resolution','fix'),c.kv('Close code','code'),c.kv('Confirmation','conf'),c.kv('Related KB / problem / change','rel'),c.kv('Time spent','time')];},
+ cust:function(c){
+  var k=c.idx('code'),cf=c.idx('conf'),o=[],tried='What we did: ';
+  if(k===1)o.push('We have put a workaround in place for your issue. A permanent fix may still be needed.');
+  else if(k===4){o.push('We were unable to resolve this ticket because we could not reproduce the issue.');tried='What we tried: ';}
+  else if(k===5){o.push('We were unable to resolve this ticket because the available fix is not practical at this time.');tried='What we looked at: ';}
+  else if(k===6)o.push('This ticket has been closed at your request.');
+  else o.push(cf===1?'We believe your ticket has been resolved.':'Your ticket has been resolved.');
+  o.push('Issue: '+c.v.issue);
+  if(k!==6)o.push(tried+c.v.fix);
+  if(cf===1)o.push('We have not heard back, so this ticket is being closed per policy. Reply to this ticket if you would like to reopen it.');
+  else o.push('If the problem comes back, reply to this ticket or contact the Service Desk and mention this ticket number.');
+  return o;}},
+
+{id:'contact',name:'Customer contact attempt log',desc:'Record each attempt to reach the user (attempt 1, 2, 3) with times and outcome.',
+ fields:[
+  T('user','User','<username>'),
+  T('num','Contact number / method used','<phone or channel>',{opt:true}),
+  S('n','This is attempt',['1','2','3']),
+  S('meth','Method',['Phone','Teams chat','Email','Teams call','In person']),
+  D('when','Attempt time'),
+  S('out','Outcome',['No answer, voicemail left','No answer, no voicemail','Spoke with user','Spoke with someone else (message left)','Email / chat sent, no reply yet','Number invalid']),
+  A('prev','Previous attempts','<attempt 1: date/time, method, outcome>',{opt:true}),
+  A('next','Next step','<next step>',{d:'Retry at a different time of day'})],
+ work:function(c){return ['Contact attempt '+c.v.n+' of 3',c.kv('User','user'),c.kv('Method','meth'),c.kv('Contact detail','num'),c.kv('Time','when'),c.kv('Outcome','out'),c.kv('Previous attempts','prev'),c.kv('Next step','next')];},
+ cust:function(c){var mp=['by phone','by Teams chat','by email','by Teams call','in person'];
+  return ['We tried to reach you on '+c.v.when+' '+mp[c.idx('meth')]+' (attempt '+c.v.n+' of 3) about this ticket.','Please reply here or contact the Service Desk at a time that suits you so we can continue.'+(c.v.n==='3'?' If we cannot reach you, this ticket may be closed, and you can reopen it at any time.':'')];}},
+
+{id:'general',name:'General troubleshooting work note',desc:'Free-form work note: findings, steps and next action.',
+ fields:[
+  T('user','User','<username>'),
+  T('host','Hostname','<hostname>',{opt:true}),
+  A('sum','Summary','<summary>'),
+  A('steps','Steps performed','<steps performed>'),
+  A('find','Findings','<findings>',{opt:true}),
+  A('next','Next action','<next action>')],
+ work:function(c){return [c.kv('User','user'),c.kv('Hostname','host'),c.kv('Summary','sum'),c.kv('Steps performed','steps'),c.kv('Findings','find'),c.kv('Next action','next')];},
+ cust:function(c){return ['Update on your request: '+c.v.sum,'Next: '+c.v.next];}}
+];
+
+var COMMON=[
+ A('extra','Additional notes (work notes only, not shown in customer comments)','<additional notes>',{opt:true}),
+ T('cname','Customer first name (greeting, customer-visible only)','<first name>',{opt:true,nogreet:false}),
+ T('sign','Your name (sign-off, customer-visible only)','<your name>',{opt:true})
+];
+
+var $=function(id){return document.getElementById(id);};
+var vals={};      // per-template saved values
+var cur=null;
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function pad(n){return (n<10?'0':'')+n;}
+function nowStamp(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
+function allFields(t){return t.fields.concat(COMMON);}
+function findTpl(id){for(var i=0;i<TEMPLATES.length;i++){if(TEMPLATES[i].id===id)return TEMPLATES[i];}return TEMPLATES[0];}
+
+function defaults(t){
+  var o={};
+  allFields(t).forEach(function(f){
+    if(f.t==='chk'){o[f.k]=f.opts.map(function(_,i){return !!(f.d&&f.d.indexOf(i)>=0);});}
+    else if(f.t==='select'){o[f.k]=f.opts[0];}
+    else{o[f.k]=f.d||'';}
+  });
+  return o;
+}
+function getVals(t){if(!vals[t.id])vals[t.id]=defaults(t);return vals[t.id];}
+
+function render(){
+  var t=cur,v=getVals(t),h='';
+  allFields(t).forEach(function(f){
+    var id='f_'+f.k,lab='<label for="'+id+'">'+esc(f.l)+(f.opt?' <span class="hint">(optional)</span>':'')+'</label>';
+    if(f.t==='select'){
+      h+=lab+'<select id="'+id+'">'+f.opts.map(function(o){return '<option value="'+esc(o)+'"'+(o===v[f.k]?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
+    }else if(f.t==='textarea'){
+      h+=lab+'<textarea id="'+id+'" placeholder="'+esc(f.p||'')+'">'+esc(v[f.k])+'</textarea>';
+    }else if(f.t==='dt'){
+      h+=lab+'<div class="row"><input id="'+id+'" type="text" placeholder="'+STAMP+'" value="'+esc(v[f.k])+'"><button type="button" class="sec small" id="now_'+f.k+'">Now</button></div>';
+    }else if(f.t==='chk'){
+      h+='<label>'+esc(f.l)+'</label>'+f.opts.map(function(o,i){return '<label class="chk" for="'+id+'_'+i+'"><input type="checkbox" id="'+id+'_'+i+'"'+(v[f.k][i]?' checked':'')+'> '+esc(o)+'</label>';}).join('');
+    }else{
+      h+=lab+'<input id="'+id+'" type="text" placeholder="'+esc(f.p||'')+'" value="'+esc(v[f.k])+'">';
+    }
+  });
+  $('fields').innerHTML=h;
+  $('desc').textContent=t.desc;
+  allFields(t).forEach(function(f){
+    var id='f_'+f.k;
+    if(f.t==='chk'){
+      f.opts.forEach(function(_,i){var e=$(id+'_'+i);if(e){e.onchange=function(){v[f.k][i]=!!e.checked;update();};}});
+    }else{
+      var e=$(id);
+      if(e){var fn=function(){v[f.k]=e.value;update();};e.oninput=fn;e.onchange=fn;}
+      if(f.t==='dt'){var b=$('now_'+f.k);if(b){b.onclick=function(){v[f.k]=nowStamp();$(id).value=v[f.k];update();};}}
+    }
+  });
+  update();
+}
+
+function build(){
+  var t=cur,v=getVals(t),mode=$('mode').value;
+  var rv={};
+  allFields(t).forEach(function(f){
+    if(f.t==='chk'){rv[f.k]=v[f.k];return;}
+    var s=String(v[f.k]==null?'':v[f.k]).replace(/\s+$/,'').replace(/^\s+/,'');
+    rv[f.k]=(s===''&&!f.opt)?(f.p||'<'+lc(f.l)+'>'):s;
+  });
+  var c={v:rv,
+   kv:function(label,k){
+     var val=rv[k];if(val===''||val==null)return null;
+     return val.indexOf('\n')>=0?label+':\n'+val:label+': '+val;},
+   ck:function(k){
+     var f=null;allFields(t).forEach(function(x){if(x.k===k)f=x;});
+     return f.opts.map(function(o,i){return (rv[k][i]?'[x] ':'[ ] ')+o;});},
+   idx:function(k){var f=null;allFields(t).forEach(function(x){if(x.k===k)f=x;});return f.opts.indexOf(rv[k]);},
+   on:function(k){
+     var f=null;allFields(t).forEach(function(x){if(x.k===k)f=x;});
+     return f.opts.filter(function(_,i){return rv[k][i];}).map(lc);}
+  };
+  var lines=[];
+  function push(x){
+    if(x==null||x==='')return;
+    if(Array.isArray(x)){x.forEach(push);return;}
+    lines.push(String(x));}
+  if(mode==='cust'){
+    push('Hello'+(rv.cname?' '+rv.cname:'')+',');
+    lines.push('');
+    var body=t.cust(c);
+    body.forEach(function(p){if(p)lines.push(p,'');});
+    lines.push('Thank you,');
+    lines.push(rv.sign||'IT Support');
+  }else{
+    if($('hdr').checked)lines.push('[ '+t.name+' ]');
+    t.work(c).forEach(push);
+    if(rv.extra)push(c.kv('Additional notes','extra'));
+  }
+  return lines.join('\n').replace(/\n{3,}/g,'\n\n').replace(/\s+$/,'');
+}
+
+function update(){
+  $('out').textContent=build();
+  $('status').textContent='';
+}
+
+function flash(m){$('status').textContent=m;}
+function fallbackCopy(txt){
+  try{
+    var ta=document.createElement('textarea');
+    ta.value=txt;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.left='-9999px';
+    document.body.appendChild(ta);ta.select();
+    var ok=document.execCommand('copy');
+    if(ta.parentNode)ta.parentNode.removeChild(ta);
+    flash(ok?'Copied':'Copy failed, select the text and copy manually');
+  }catch(e){flash('Copy failed, select the text and copy manually');}
+}
+function doCopy(){
+  var txt=$('out').textContent;
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){flash('Copied');},function(){fallbackCopy(txt);});
+      return;
+    }
+  }catch(e){}
+  fallbackCopy(txt);
+}
+
+function setTheme(th){
+  document.documentElement.setAttribute('data-theme',th);
+  $('theme').textContent=th==='dark'?'Light mode':'Dark mode';
+}
+function initTheme(){
+  var th=null;
+  try{th=localStorage.getItem('sn-notes-theme');}catch(e){}
+  if(th!=='dark'&&th!=='light'){
+    th='light';
+    try{if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)th='dark';}catch(e){}
+  }
+  setTheme(th);
+  $('theme').onclick=function(){
+    var n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
+    setTheme(n);
+    try{localStorage.setItem('sn-notes-theme',n);}catch(e){}
+  };
+}
+
+function init(){
+  $('tpl').innerHTML=TEMPLATES.map(function(t){return '<option value="'+t.id+'">'+esc(t.name)+'</option>';}).join('');
+  cur=TEMPLATES[0];
+  $('tpl').onchange=function(){cur=findTpl($('tpl').value);render();};
+  $('mode').onchange=update;
+  $('hdr').onchange=update;
+  $('copy').onclick=doCopy;
+  $('now').onclick=function(){
+    var v=getVals(cur),s=nowStamp();
+    v.extra=(v.extra?v.extra.replace(/\s+$/,'')+'\n':'')+s;
+    var e=$('f_extra');if(e)e.value=v.extra;
+    update();
+  };
+  $('clear').onclick=function(){vals[cur.id]=defaults(cur);render();};
+  initTheme();
+  render();
+}
+init();
+})();
+</script>
+</body>
+</html>
