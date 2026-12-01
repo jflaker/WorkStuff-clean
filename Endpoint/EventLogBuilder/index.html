@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event Log &amp; Troubleshooting Command Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.days{display:flex;flex-wrap:wrap;gap:.4rem .9rem;margin-top:.3rem}
+.days label,.chk label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+.days input,.chk input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-all}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button:disabled{opacity:.5;cursor:not-allowed}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444}
+fieldset{border:1px solid var(--bd);border-radius:8px;margin:1rem 0;padding:.2rem 1rem 1rem}
+legend{font-weight:600;padding:0 .4rem}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Event Log &amp; Troubleshooting Command Builder</h1>
+<p class="hint">Pick a mode, fill in the fields, then copy the PowerShell command at the bottom and paste it into PowerShell. Every command is read-only (the optional CSV export only writes the file you name). Runs only in your browser.</p>
+
+<label for="mode">Mode</label>
+<select id="mode">
+<option value="event" selected>Event log query (Get-WinEvent)</option>
+<option value="net">Network checks (ping, DNS, port, traceroute)</option>
+<option value="health">Quick health snippets</option>
+</select>
+
+<!-- ===== Event log mode ===== -->
+<div id="m_event">
+<label for="preset">Quick preset</label>
+<select id="preset">
+<option value="">Choose a preset to fill the fields...</option>
+<option value="shutdown">Unexpected shutdowns (41 / 6008)</option>
+<option value="failedlogon">Failed logons (4625, needs admin)</option>
+<option value="svccrash">Service crashes (7031 / 7034)</option>
+<option value="appcrash">Application crashes (1000)</option>
+<option value="bugcheck">BSOD / BugCheck (1001)</option>
+</select>
+
+<fieldset><legend>What to look for</legend>
+<div class="grid">
+<div><label for="log">Log name</label>
+<select id="log"><option>System</option><option>Application</option><option>Security</option><option>Setup</option><option value="__custom">Custom...</option><option value="__none">(none - use provider only)</option></select></div>
+<div id="logCustomBox" hidden><label for="logCustom">Custom log name</label><input id="logCustom" placeholder="Microsoft-Windows-PowerShell/Operational"></div>
+<div><label for="provider">Provider name (optional)</label><input id="provider" placeholder="Service Control Manager"></div>
+</div>
+<label for="ids">Event IDs (optional; comma list and ranges)</label>
+<input id="ids" placeholder="41, 6008, 1000-1005">
+<label>Levels (none ticked = any level)</label>
+<div class="days chk">
+<span><input type="checkbox" class="lvl" id="lv1" value="1"><label for="lv1">Critical</label></span>
+<span><input type="checkbox" class="lvl" id="lv2" value="2"><label for="lv2">Error</label></span>
+<span><input type="checkbox" class="lvl" id="lv3" value="3"><label for="lv3">Warning</label></span>
+<span><input type="checkbox" class="lvl" id="lv4" value="4"><label for="lv4">Information</label></span>
+</div>
+<p class="hint">The Security log has no levels for audit events, so leave levels empty there.</p>
+</fieldset>
+
+<fieldset><legend>Time range</legend>
+<div class="grid">
+<div><label for="tmode">Range type</label>
+<select id="tmode"><option value="last" selected>Last N...</option><option value="range">Explicit start / end</option><option value="all">No time filter</option></select></div>
+<div id="lastBox"><label for="tn">N</label><input id="tn" type="number" min="1" step="1" value="24"></div>
+<div id="unitBox"><label for="tunit">Unit</label><select id="tunit"><option value="Minutes">minutes</option><option value="Hours" selected>hours</option><option value="Days">days</option></select></div>
+<div id="startBox" hidden><label for="tstart">Start</label><input id="tstart" type="datetime-local"></div>
+<div id="endBox" hidden><label for="tend">End</label><input id="tend" type="datetime-local"></div>
+</div>
+</fieldset>
+
+<fieldset><legend>Options and output</legend>
+<div class="grid">
+<div><label for="comp">Remote ComputerName (optional)</label><input id="comp" placeholder="SERVER01"></div>
+<div><label for="max">Max events</label><input id="max" type="number" min="1" step="1" value="100"></div>
+</div>
+<label for="msgf">Message contains (optional, case-insensitive)</label>
+<input id="msgf" placeholder="disk, timeout, ...">
+<div class="grid">
+<div><label for="outsel">Output</label>
+<select id="outsel"><option value="table" selected>Format-Table</option><option value="list">Format-List</option><option value="grid">Out-GridView</option><option value="csv">Export-Csv</option></select></div>
+<div id="csvBox" hidden><label for="csvPath">CSV path</label><input id="csvPath" value="C:\Temp\events.csv"></div>
+</div>
+</fieldset>
+</div>
+
+<!-- ===== Network mode ===== -->
+<div id="m_net" hidden>
+<fieldset><legend>Network check</legend>
+<label for="ncheck">Check</label>
+<select id="ncheck">
+<option value="ping" selected>Ping (Test-Connection)</option>
+<option value="dns">DNS lookup (Resolve-DnsName)</option>
+<option value="port">TCP port test (Test-NetConnection -Port)</option>
+<option value="trace">Traceroute (Test-NetConnection -TraceRoute)</option>
+</select>
+<label for="targets">Targets (one per line; hostnames or IPs)</label>
+<textarea id="targets" rows="4">google.com
+8.8.8.8</textarea>
+<div class="grid">
+<div id="countBox"><label for="count">Ping count</label><input id="count" type="number" min="1" max="1000" step="1" value="4"></div>
+<div id="rtypeBox" hidden><label for="rtype">Record type</label>
+<select id="rtype"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>NS</option><option>TXT</option><option>SOA</option><option>PTR</option><option>SRV</option></select></div>
+<div id="dnsBox" hidden><label for="dnsserver">DNS server (optional)</label><input id="dnsserver" placeholder="1.1.1.1"></div>
+<div id="portsBox" hidden><label for="ports">Port(s), comma list</label><input id="ports" value="443"></div>
+</div>
+</fieldset>
+</div>
+
+<!-- ===== Health mode ===== -->
+<div id="m_health" hidden>
+<fieldset><legend>Health snippet (runs on the local machine)</legend>
+<label for="hsel">Snippet</label>
+<select id="hsel">
+<option value="disk" selected>Disk space (Get-CimInstance Win32_LogicalDisk)</option>
+<option value="psdrive">Disk space (Get-PSDrive)</option>
+<option value="uptime">Uptime and last boot</option>
+<option value="procs">Top processes</option>
+<option value="svc">Stopped automatic services</option>
+</select>
+<div class="grid">
+<div id="psortBox" hidden><label for="psort">Sort by</label><select id="psort"><option value="cpu" selected>CPU time</option><option value="mem">Memory (working set)</option></select></div>
+<div id="pcountBox" hidden><label for="pcount">How many</label><input id="pcount" type="number" min="1" max="500" step="1" value="10"></div>
+</div>
+<p class="hint" id="hnote"></p>
+</fieldset>
+</div>
+
+<p class="hint err" id="msg"></p>
+<label>PowerShell command</label>
+<pre id="out"></pre>
+<button id="copy" type="button">Copy PowerShell command</button><button id="dl" type="button">Download .ps1</button>
+<p class="hint">Run in PowerShell. The Security log and remote computers need an elevated prompt or suitable rights. If a query finds nothing, Get-WinEvent reports "No events were found", which is normal.</p>
+
+<script id="gen">
+// ---- Pure generator functions (no DOM access) ----
+const sq=s=>"'"+String(s).replace(/[\r\n\t]+/g,' ').replace(/(['\u2018\u2019\u201A\u201B])/g,'$1$1')+"'";
+function parseIds(str){
+ str=(str||'').trim();
+ if(!str)return{ids:[]};
+ const out=[],seen=new Set();
+ for(const raw of str.split(/[,;]/)){
+  const t=raw.trim();if(!t)continue;
+  let m=/^(\d{1,5})$/.exec(t),lo,hi;
+  if(m){lo=hi=+m[1]}
+  else if((m=/^(\d{1,5})\s*-\s*(\d{1,5})$/.exec(t))){lo=+m[1];hi=+m[2]}
+  else return{err:'Event ID "'+t+'" is not a number or range (use e.g. 41, 6008, 1000-1005).'};
+  if(lo>65535||hi>65535)return{err:'Event IDs must be between 0 and 65535.'};
+  if(lo>hi)return{err:'Range "'+t+'" starts higher than it ends.'};
+  for(let i=lo;i<=hi;i++){if(!seen.has(i)){seen.add(i);out.push(i)}if(out.length>500)return{err:'Too many event IDs (limit 500).'}}
+ }
+ return{ids:out};
+}
+function parsePorts(str){
+ const out=[];
+ for(const raw of String(str||'').split(/[,;\s]+/)){
+  if(!raw)continue;
+  if(!/^\d{1,5}$/.test(raw))return{err:'Port "'+raw+'" is not a number.'};
+  const n=+raw;if(n<1||n>65535)return{err:'Ports must be between 1 and 65535.'};
+  if(!out.includes(n))out.push(n);
+ }
+ if(!out.length)return{err:'Enter at least one port.'};
+ if(out.length>50)return{err:'Too many ports (limit 50).'};
+ return{ports:out};
+}
+function parseTargets(str){
+ const out=[];
+ for(const l of String(str||'').split(/\r?\n/)){
+  const t=l.trim();if(!t)continue;
+  if(!/^[A-Za-z0-9_.:\-%\[\]]+$/.test(t))return{err:'Target "'+t+'" is not a valid hostname or IP (no spaces or special characters).'};
+  if(!out.includes(t))out.push(t);
+ }
+ if(!out.length)return{err:'Enter at least one target, one per line.'};
+ if(out.length>200)return{err:'Too many targets (limit 200).'};
+ return{targets:out};
+}
+const posInt=(v,min,max)=>{const s=String(v==null?'':v).trim();if(!/^\d+$/.test(s))return null;const n=+s;return n<min||n>max?null:n};
+const DT=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+
+function genEvent(o){
+ let log=o.log==='__custom'?(o.logCustom||'').trim():o.log==='__none'?'':o.log;
+ if(o.log==='__custom'&&!log)return{err:'Enter a custom log name.'};
+ const prov=(o.provider||'').trim();
+ if(!log&&!prov)return{err:'Choose a log name or enter a provider name.'};
+ const idr=parseIds(o.ids);if(idr.err)return{err:idr.err};
+ const parts=[];
+ if(log)parts.push('LogName='+sq(log));
+ if(prov)parts.push('ProviderName='+sq(prov));
+ if(idr.ids.length)parts.push('Id='+idr.ids.join(','));
+ const lv=(o.levels||[]).map(Number).filter(n=>n>=1&&n<=4).sort();
+ if(lv.length)parts.push('Level='+lv.join(','));
+ if(o.tmode==='last'){
+  const n=posInt(o.tn,1,100000);
+  if(n===null)return{err:'Enter a whole number of 1 or more for the time range.'};
+  const u={Minutes:1,Hours:1,Days:1}[o.tunit];if(!u)return{err:'Choose a time unit.'};
+  parts.push('StartTime=(Get-Date).Add'+o.tunit+'(-'+n+')');
+ }else if(o.tmode==='range'){
+  const s=(o.tstart||'').trim(),e=(o.tend||'').trim();
+  if(!s&&!e)return{err:'Enter a start and/or end time, or choose "No time filter".'};
+  if(s&&!DT.test(s)||e&&!DT.test(e))return{err:'Start/end must be valid date-times.'};
+  if(s&&e&&s>e)return{err:'Start time is after the end time.'};
+  if(s)parts.push('StartTime=[datetime]'+sq(s));
+  if(e)parts.push('EndTime=[datetime]'+sq(e));
+ }
+ const comp=(o.comp||'').trim();
+ if(comp&&!/^[A-Za-z0-9_.:\-\[\]]+$/.test(comp))return{err:'ComputerName "'+comp+'" is not a valid host name or IP.'};
+ const msg=(o.msgf||'').trim();
+ let mx=null;
+ if(String(o.max==null?'':o.max).trim()!==''){mx=posInt(o.max,1,1000000);if(mx===null)return{err:'Max events must be a whole number of 1 or more (or empty for all).'}}
+ let csv='';
+ if(o.outsel==='csv'){csv=(o.csvPath||'').trim();if(!csv)return{err:'Enter a CSV path for Export-Csv.'};if(/[\r\n"]/.test(csv)||/[<>|*?]/.test(csv))return{err:'The CSV path contains invalid characters.'}}
+ const L=['$filter = @{'+parts.join('; ')+'}'];
+ let q='Get-WinEvent -FilterHashtable $filter'+(comp?' -ComputerName '+sq(comp):'');
+ if(mx!==null&&!msg)q+=' -MaxEvents '+mx;
+ if(msg)q+=' |\n  Where-Object { ([string]$_.Message).IndexOf('+sq(msg)+', [StringComparison]::OrdinalIgnoreCase) -ge 0 }';
+ if(mx!==null&&msg)q+=' |\n  Select-Object -First '+mx;
+ const sel=' |\n  Select-Object TimeCreated, Id, LevelDisplayName, ProviderName, MachineName, Message';
+ if(o.outsel==='grid')q+=sel+' |\n  Out-GridView -Title '+sq('Event query');
+ else if(o.outsel==='csv')q+=sel+' |\n  Export-Csv -Path '+sq(csv)+' -NoTypeInformation -Encoding UTF8';
+ else if(o.outsel==='list')q+=sel+' |\n  Format-List';
+ else q+=sel+' |\n  Format-Table -AutoSize -Wrap';
+ L.push(q);
+ if(o.outsel==='csv')L.push('Write-Host '+sq('Saved to '+csv));
+ return{cmd:L.join('\n'),file:'event-query.ps1'};
+}
+function genNet(o){
+ const tr=parseTargets(o.targets);if(tr.err)return{err:tr.err};
+ const arr='$targets = @('+tr.targets.map(sq).join(', ')+')';
+ const head='foreach ($t in $targets) {\n  Write-Host "=== ${t} ===" -ForegroundColor Cyan\n';
+ const warn=(w)=>'  } catch { Write-Warning "${t}: $($_.Exception.Message)" }\n}';
+ const names={ping:'ping-check.ps1',dns:'dns-check.ps1',port:'port-check.ps1',trace:'traceroute-check.ps1'};
+ if(o.ncheck==='ping'){
+  const c=posInt(o.count,1,1000);if(c===null)return{err:'Ping count must be a whole number from 1 to 1000.'};
+  return{cmd:arr+'\n'+head+'  try {\n    Test-Connection -ComputerName $t -Count '+c+' -ErrorAction Stop | Format-Table -AutoSize\n'+warn(),file:names.ping};
+ }
+ if(o.ncheck==='dns'){
+  if(!/^(A|AAAA|CNAME|MX|NS|TXT|SOA|PTR|SRV)$/.test(o.rtype||''))return{err:'Choose a record type.'};
+  const srv=(o.dnsserver||'').trim();
+  if(srv&&!/^[A-Za-z0-9_.:\-\[\]]+$/.test(srv))return{err:'DNS server "'+srv+'" is not a valid host name or IP.'};
+  return{cmd:arr+'\n'+head+'  try {\n    Resolve-DnsName -Name $t -Type '+o.rtype+(srv?' -Server '+sq(srv):'')+' -ErrorAction Stop | Format-Table -AutoSize\n'+warn(),file:names.dns};
+ }
+ if(o.ncheck==='port'){
+  const pr=parsePorts(o.ports);if(pr.err)return{err:pr.err};
+  return{cmd:arr+'\n$ports = @('+pr.ports.join(', ')+')\n'+head+'  foreach ($p in $ports) {\n    try {\n      Test-NetConnection -ComputerName $t -Port $p -WarningAction SilentlyContinue -ErrorAction Stop |\n        Select-Object ComputerName, RemoteAddress, RemotePort, TcpTestSucceeded\n    } catch { Write-Warning "${t}:${p}: $($_.Exception.Message)" }\n  }\n}',file:names.port};
+ }
+ if(o.ncheck==='trace'){
+  return{cmd:arr+'\n'+head+'  try {\n    Test-NetConnection -ComputerName $t -TraceRoute -WarningAction SilentlyContinue -ErrorAction Stop |\n      Format-List ComputerName, RemoteAddress, PingSucceeded, TraceRoute\n'+warn(),file:names.trace};
+ }
+ return{err:'Choose a network check.'};
+}
+function genHealth(o){
+ const m={
+  disk:{f:'disk-space.ps1',c:'Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DriveType=3" |\n  Select-Object DeviceID, VolumeName,\n    @{n=\'SizeGB\';e={[math]::Round($_.Size/1GB,1)}},\n    @{n=\'FreeGB\';e={[math]::Round($_.FreeSpace/1GB,1)}},\n    @{n=\'FreePct\';e={if($_.Size){[math]::Round(100*$_.FreeSpace/$_.Size,1)}}} |\n  Format-Table -AutoSize'},
+  psdrive:{f:'disk-space-psdrive.ps1',c:'Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null } |\n  Select-Object Name,\n    @{n=\'UsedGB\';e={[math]::Round($_.Used/1GB,1)}},\n    @{n=\'FreeGB\';e={[math]::Round($_.Free/1GB,1)}},\n    Root |\n  Format-Table -AutoSize'},
+  uptime:{f:'uptime.ps1',c:'$os = Get-CimInstance -ClassName Win32_OperatingSystem\n$up = (Get-Date) - $os.LastBootUpTime\n[pscustomobject]@{\n  ComputerName = $env:COMPUTERNAME\n  LastBoot     = $os.LastBootUpTime\n  Uptime       = (\'{0}d {1}h {2}m\' -f $up.Days, $up.Hours, $up.Minutes)\n}'},
+  svc:{f:'stopped-auto-services.ps1',c:'Get-CimInstance -ClassName Win32_Service -Filter "StartMode=\'Auto\' AND State<>\'Running\'" |\n  Select-Object Name, DisplayName, State, StartMode, ExitCode |\n  Sort-Object Name |\n  Format-Table -AutoSize'}
+ };
+ if(o.hsel==='procs'){
+  const n=posInt(o.pcount,1,500);if(n===null)return{err:'"How many" must be a whole number from 1 to 500.'};
+  const mem=o.psort==='mem';
+  return{cmd:'Get-Process |\n  Sort-Object '+(mem?'WorkingSet64':'CPU')+' -Descending |\n  Select-Object -First '+n+' Name, Id,\n    @{n=\'CPU_s\';e={[math]::Round($_.CPU,1)}},\n    @{n=\'WS_MB\';e={[math]::Round($_.WorkingSet64/1MB,1)}} |\n  Format-Table -AutoSize',file:'top-processes.ps1'};
+ }
+ const x=m[o.hsel];if(!x)return{err:'Choose a snippet.'};
+ return{cmd:x.c,file:x.f};
+}
+function generate(o){return o.mode==='net'?genNet(o):o.mode==='health'?genHealth(o):genEvent(o)}
+const PRESETS={
+ shutdown:{log:'System',provider:'',ids:'41, 6008',levels:[],tmode:'last',tn:30,tunit:'Days'},
+ failedlogon:{log:'Security',provider:'',ids:'4625',levels:[],tmode:'last',tn:7,tunit:'Days'},
+ svccrash:{log:'System',provider:'Service Control Manager',ids:'7031, 7034',levels:[],tmode:'last',tn:7,tunit:'Days'},
+ appcrash:{log:'Application',provider:'Application Error',ids:'1000',levels:[],tmode:'last',tn:7,tunit:'Days'},
+ bugcheck:{log:'System',provider:'Microsoft-Windows-WER-SystemErrorReporting',ids:'1001',levels:[],tmode:'last',tn:90,tunit:'Days'}
+};
+</script>
+<script id="ui">
+const $=id=>document.getElementById(id);
+let cur=null;
+function gather(){
+ return{mode:$('mode').value,log:$('log').value,logCustom:$('logCustom').value,provider:$('provider').value,ids:$('ids').value,
+  levels:[...document.querySelectorAll('.lvl:checked')].map(c=>c.value),
+  tmode:$('tmode').value,tn:$('tn').value,tunit:$('tunit').value,tstart:$('tstart').value,tend:$('tend').value,
+  comp:$('comp').value,max:$('max').value,msgf:$('msgf').value,outsel:$('outsel').value,csvPath:$('csvPath').value,
+  ncheck:$('ncheck').value,targets:$('targets').value,count:$('count').value,rtype:$('rtype').value,dnsserver:$('dnsserver').value,ports:$('ports').value,
+  hsel:$('hsel').value,psort:$('psort').value,pcount:$('pcount').value};
+}
+const HNOTES={disk:'Fixed local disks only (DriveType 3).',psdrive:'Shows drives with a known used size.',uptime:'Shows last boot time and how long the machine has been up.',procs:'CPU is total processor seconds since the process started, not current percent.',svc:'Some automatic services (delayed or trigger-start) normally stop on their own, so review the list before acting.'};
+function sync(){
+ const m=$('mode').value;
+ $('m_event').hidden=m!=='event';$('m_net').hidden=m!=='net';$('m_health').hidden=m!=='health';
+ $('logCustomBox').hidden=$('log').value!=='__custom';
+ const t=$('tmode').value;
+ $('lastBox').hidden=$('unitBox').hidden=t!=='last';
+ $('startBox').hidden=$('endBox').hidden=t!=='range';
+ $('csvBox').hidden=$('outsel').value!=='csv';
+ const n=$('ncheck').value;
+ $('countBox').hidden=n!=='ping';$('rtypeBox').hidden=$('dnsBox').hidden=n!=='dns';$('portsBox').hidden=n!=='port';
+ const h=$('hsel').value;
+ $('psortBox').hidden=$('pcountBox').hidden=h!=='procs';
+ $('hnote').textContent=HNOTES[h]||'';
+ build();
+}
+function build(){
+ const r=generate(gather());
+ $('msg').textContent=r.err||'';
+ cur=r.err?null:r;
+ $('out').textContent=r.err?'# Fix the problem above to generate a command.':r.cmd;
+ $('copy').disabled=$('dl').disabled=!!r.err;
+}
+function applyPreset(k){
+ const p=PRESETS[k];if(!p)return;
+ $('log').value=p.log;$('provider').value=p.provider;$('ids').value=p.ids;
+ document.querySelectorAll('.lvl').forEach(c=>c.checked=p.levels.includes(+c.value));
+ $('tmode').value=p.tmode;$('tn').value=p.tn;$('tunit').value=p.tunit;
+ sync();
+}
+$('preset').onchange=()=>applyPreset($('preset').value);
+document.querySelectorAll('input,select,textarea').forEach(e=>{if(e.id==='theme'||e.id==='preset')return;e.oninput=sync;e.onchange=sync});
+function copy(t,b){const done=()=>{const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1500)};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>fallback(t,done))}else fallback(t,done)}
+function fallback(t,done){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(e){}a.remove()}
+$('copy').onclick=e=>{if(cur)copy(cur.cmd,e.target)};
+$('dl').onclick=()=>{if(!cur)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([cur.cmd.replace(/\n/g,'\r\n')+'\r\n'],{type:'text/plain'}));a.download=cur.file;a.click()};
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+sync();
+</script></body></html>
