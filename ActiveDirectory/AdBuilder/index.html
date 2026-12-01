@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Active Directory PowerShell Builder</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1b1f24;--bd:#bbb;--card:#fff;--hint:#555;--pre:#14181d;--prefg:#d7e2ee;--btn:#2563eb;--warnbg:#fff4d6;--warnfg:#6b4a00}
+[data-theme=dark]{--bg:#0f1318;--fg:#e6edf3;--bd:#3a434d;--card:#1a2028;--hint:#9aa7b4;--pre:#05080b;--prefg:#d7e2ee;--btn:#3b82f6;--warnbg:#3a2f12;--warnfg:#ffd98a;color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;background:var(--bg);color:var(--fg)}
+h1{font-size:1.5rem}
+label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+input,select,textarea{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--card);color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem}
+.days,.props{display:flex;flex-wrap:wrap;gap:.4rem .9rem;margin-top:.3rem}
+.days label,.chk label,.props label{display:inline;font-weight:400;margin:0 0 0 .3rem}
+.days input,.chk input,.props input{width:auto}
+pre{background:var(--pre);color:var(--prefg);padding:1rem;border-radius:8px;white-space:pre-wrap;word-break:break-word}
+button{padding:.5rem 1rem;border:0;border-radius:6px;background:var(--btn);color:#fff;font:inherit;cursor:pointer;margin:.3rem .5rem .3rem 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{color:var(--hint);font-size:.9rem}
+#theme{position:fixed;top:12px;right:12px;margin:0}
+.err{color:#ef4444}
+.warn{background:var(--warnbg);color:var(--warnfg);border-radius:8px;padding:.5rem 1rem;margin:.8rem 0}
+.warn p{margin:.3rem 0}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="theme" type="button" aria-label="Toggle dark mode">Dark mode</button>
+<h1>Active Directory PowerShell Builder</h1>
+<p class="hint">Pick a task, fill in the fields, then copy the PowerShell command at the bottom and paste it into a PowerShell window that has the ActiveDirectory module (RSAT). Runs only in your browser. Nothing is sent anywhere, and no passwords are ever put in the command.</p>
+
+<label for="mode">What do you want to do?</label>
+<select id="mode">
+<option value="query">Query users or computers (inactive, enabled/disabled)</option>
+<option value="create">Create a user</option>
+<option value="bulk">Bulk add members to a group</option>
+<option value="reset">Reset a password</option>
+<option value="unlock">Unlock an account</option>
+<option value="disable">Disable an account</option>
+</select>
+
+<!-- QUERY -->
+<section id="s_query" data-mode="query">
+<div class="grid">
+<div><label for="q_type">Object type</label><select id="q_type"><option value="user">Users (Get-ADUser)</option><option value="computer">Computers (Get-ADComputer)</option></select></div>
+<div><label for="q_state">Account state</label><select id="q_state"><option value="any">Enabled and disabled</option><option value="enabled">Enabled only</option><option value="disabled">Disabled only</option></select></div>
+<div><label for="q_days">Inactive for N days</label><input id="q_days" type="number" min="1" max="3650" value="90" placeholder="blank = no filter"></div>
+<div><label for="q_method">Inactivity method</label><select id="q_method"><option value="search">Search-ADAccount -AccountInactive</option><option value="filter">LastLogonDate filter</option></select></div>
+</div>
+<label for="q_base">SearchBase OU (distinguished name, optional)</label>
+<input id="q_base" placeholder="OU=Staff,DC=contoso,DC=com" autocomplete="off">
+<label>Properties to show</label><div class="props" id="q_props"></div>
+<label for="q_extra">Other properties (comma separated, optional)</label>
+<input id="q_extra" placeholder="Manager,Office" autocomplete="off">
+<label for="q_csv">Export-Csv path (optional)</label>
+<input id="q_csv" placeholder="C:\Temp\inactive.csv" autocomplete="off">
+<p class="hint">LastLogonDate is replicated roughly every 14 days, so it can lag the real last logon. Accounts that have never logged on have an empty LastLogonDate and may not match.</p>
+</section>
+
+<!-- CREATE -->
+<section id="s_create" data-mode="create" hidden>
+<div class="grid">
+<div><label for="c_given">First name</label><input id="c_given" autocomplete="off"></div>
+<div><label for="c_surname">Last name</label><input id="c_surname" autocomplete="off"></div>
+</div>
+<label for="c_name">Full name (required)</label><input id="c_name" placeholder="Jane Doe" autocomplete="off">
+<div class="grid">
+<div><label for="c_sam">SamAccountName (required, max 20)</label><input id="c_sam" placeholder="jdoe" autocomplete="off"></div>
+<div><label for="c_upn">UserPrincipalName</label><input id="c_upn" placeholder="jdoe@contoso.com" autocomplete="off"></div>
+</div>
+<label for="c_ou">OU path (distinguished name)</label><input id="c_ou" placeholder="OU=Staff,DC=contoso,DC=com" autocomplete="off">
+<div class="grid">
+<div><label for="c_dept">Department (optional)</label><input id="c_dept" autocomplete="off"></div>
+<div><label for="c_title">Title (optional)</label><input id="c_title" autocomplete="off"></div>
+</div>
+<div class="chk"><input type="checkbox" id="c_enabled" checked><label for="c_enabled">Enable the account</label></div>
+<div class="chk"><input type="checkbox" id="c_change" checked><label for="c_change">User must change password at next logon</label></div>
+</section>
+
+<!-- BULK -->
+<section id="s_bulk" data-mode="bulk" hidden>
+<label for="b_variant">Input</label>
+<select id="b_variant"><option value="list">Type or paste usernames</option><option value="csv">Read usernames from a CSV file</option></select>
+<label for="b_group">Group name</label><input id="b_group" placeholder="Helpdesk-Staff" autocomplete="off">
+<div id="b_listBox"><label for="b_users">Usernames (one per line)</label><textarea id="b_users" rows="6" placeholder="jdoe&#10;asmith"></textarea></div>
+<div id="b_csvBox" class="grid">
+<div><label for="b_csv">CSV file path</label><input id="b_csv" placeholder="C:\Temp\members.csv" autocomplete="off"></div>
+<div><label for="b_col">Username column</label><input id="b_col" value="SamAccountName" autocomplete="off"></div>
+</div>
+</section>
+
+<!-- RESET -->
+<section id="s_reset" data-mode="reset" hidden>
+<label for="r_user">User (SamAccountName, UPN or DN)</label><input id="r_user" placeholder="jdoe" autocomplete="off">
+<div class="chk"><input type="checkbox" id="r_change" checked><label for="r_change">User must change password at next logon</label></div>
+<div class="chk"><input type="checkbox" id="r_unlock"><label for="r_unlock">Also unlock the account</label></div>
+</section>
+
+<!-- UNLOCK -->
+<section id="s_unlock" data-mode="unlock" hidden>
+<label for="u_user">User (SamAccountName, UPN or DN)</label><input id="u_user" placeholder="jdoe" autocomplete="off">
+</section>
+
+<!-- DISABLE -->
+<section id="s_disable" data-mode="disable" hidden>
+<label for="d_user">Account (SamAccountName, UPN or DN)</label><input id="d_user" placeholder="jdoe" autocomplete="off">
+<p class="hint">For a computer account, use its name ending in <code>$</code> (for example <code>PC01$</code>).</p>
+</section>
+
+<label for="server">Domain controller (-Server, optional)</label>
+<input id="server" placeholder="dc01.contoso.com" autocomplete="off">
+<div class="chk" id="whatifBox"><input type="checkbox" id="whatif" checked><label for="whatif">Add -WhatIf (preview only, changes nothing)</label></div>
+
+<div id="warn" class="warn" hidden></div>
+<p class="hint err" id="msg"></p>
+<label>PowerShell command</label>
+<pre id="out"></pre>
+<button id="copy">Copy PowerShell command</button><button id="dl">Download as .ps1</button>
+<p class="hint">With -WhatIf on, PowerShell only prints what it would do. Untick it when the preview looks right. Run PowerShell as an account with rights in AD.</p>
+
+<script>
+/*CORE*/
+const AD=(function(){
+ const clean=s=>String(s==null?'':s).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g,' ').trim();
+ // PowerShell treats ' and the curly single quotes as quote characters; double each one.
+ const sq=s=>"'"+clean(s).replace(/['\u2018\u2019\u201A\u201B]/g,m=>m+m)+"'";
+ const PROPS={
+  user:['Name','SamAccountName','Enabled','LastLogonDate','PasswordLastSet','PasswordNeverExpires','LockedOut','Department','Title','EmailAddress','Description','whenCreated','DistinguishedName'],
+  computer:['Name','SamAccountName','Enabled','LastLogonDate','OperatingSystem','OperatingSystemVersion','IPv4Address','DNSHostName','Description','whenCreated','DistinguishedName']
+ };
+ const DEFAULTS={user:['Name','SamAccountName','Enabled','LastLogonDate'],computer:['Name','Enabled','LastLogonDate','OperatingSystem']};
+ const propOk=/^[A-Za-z][A-Za-z0-9-]*$/;
+ const serverOk=/^[A-Za-z0-9._-]+(:\d+)?$/;
+ const samBad=/["\/\\\[\]:;|=,+*?<>@]/;
+ function srv(o,E){const s=clean(o.server);if(!s)return'';if(!serverOk.test(s)){E.push('Domain controller must be a host name such as dc01.contoso.com.');return'';}return' -Server '+sq(s);}
+ function dnCheck(v,label,W){if(v&&!/^[A-Za-z]+=.+/.test(v))W.push(label+' does not look like a distinguished name (for example OU=Staff,DC=contoso,DC=com).');}
+ function wi(o){return o.whatif===false?'':' -WhatIf';}
+ function need(v,msg,E){if(!clean(v)){E.push(msg);return false;}return true;}
+ function offWarn(o,W){if(o.whatif===false)W.push('-WhatIf is off: this command will really make the change when you run it.');}
+ const HEAD=['Import-Module ActiveDirectory'];
+
+ function query(o,E,W){
+  const type=o.type==='computer'?'computer':'user';
+  const cmdlet=type==='computer'?'Get-ADComputer':'Get-ADUser';
+  const s=srv(o,E);
+  let n=null;const d=clean(o.days);
+  if(d!==''){if(!/^\d+$/.test(d)||+d<1||+d>3650)E.push('Inactive days must be a whole number from 1 to 3650, or blank for no inactivity filter.');else n=+d;}
+  let props=(o.props||[]).map(clean).filter(Boolean);
+  clean(o.extra).split(',').map(clean).filter(Boolean).forEach(p=>{if(!propOk.test(p))E.push('Property "'+p.slice(0,40)+'" is not a valid attribute name (letters, digits, hyphen).');else props.push(p);});
+  props=props.filter((p,i)=>props.indexOf(p)===i);
+  if(!props.length)props=DEFAULTS[type].slice();
+  const base=clean(o.base);dnCheck(base,'SearchBase',W);
+  const bs=base?' -SearchBase '+sq(base):'';
+  const csv=clean(o.csv);
+  if(E.length)return null;
+  const pl=props.join(',');const state=o.state||'any';
+  const lines=[...HEAD];
+  const tail=[`Select-Object ${pl}`];
+  tail.push(csv?`Export-Csv -Path ${sq(csv)} -NoTypeInformation -Encoding UTF8`:'Format-Table -AutoSize');
+  let first,mid=[];
+  if(n!==null&&o.method!=='filter'){
+   first=`Search-ADAccount -AccountInactive -TimeSpan (New-TimeSpan -Days ${n}) ${type==='computer'?'-ComputersOnly':'-UsersOnly'}${bs}${s}`;
+   if(state==='enabled')mid.push('Where-Object { $_.Enabled -eq $true }');
+   if(state==='disabled')mid.push('Where-Object { $_.Enabled -eq $false }');
+   mid.push(`${cmdlet} -Properties ${pl}${s}`);
+  }else{
+   const conds=[];
+   if(state==='enabled')conds.push('Enabled -eq $true');
+   if(state==='disabled')conds.push('Enabled -eq $false');
+   if(n!==null){lines.push(`$cutoff = (Get-Date).AddDays(-${n})`);conds.push('LastLogonDate -lt $cutoff');}
+   const f=conds.length?`{ ${conds.join(' -and ')} }`:'*';
+   first=`${cmdlet} -Filter ${f} -Properties ${pl}${bs}${s}`;
+  }
+  const chain=[first,...mid,...tail];
+  lines.push(chain.map((c,i)=>(i?'    ':'')+c+(i<chain.length-1?' |':'')).join('\n'));
+  return lines.join('\n');
+ }
+
+ function create(o,E,W){
+  const name=clean(o.name),sam=clean(o.sam),upn=clean(o.upn),ou=clean(o.ou);
+  const s=srv(o,E);
+  need(name,'Enter the full name.',E);
+  if(need(sam,'Enter a SamAccountName.',E)){
+   if(sam.length>20)E.push('SamAccountName can be at most 20 characters.');
+   if(samBad.test(sam))E.push('SamAccountName cannot contain any of: " / \\ [ ] : ; | = , + * ? < > @');
+   if(/\.$/.test(sam))E.push('SamAccountName cannot end with a period.');
+  }
+  if(upn&&(!/^[^@\s]+@[^@\s]+$/.test(upn)))E.push('UserPrincipalName should look like jdoe@contoso.com.');
+  if(!upn)W.push('No UserPrincipalName given: the user will be created without one and may not be able to sign in with a UPN.');
+  if(!ou)W.push('No OU given: the user will be created in the default Users container.');
+  dnCheck(ou,'OU path',W);
+  W.push('The password is NOT stored in this command. PowerShell will prompt you for it (hidden input). Use a password that meets your domain policy.');
+  offWarn(o,W);
+  if(E.length)return null;
+  const kv=[['Name',sq(name)],['SamAccountName',sq(sam)]];
+  if(upn)kv.push(['UserPrincipalName',sq(upn)]);
+  if(clean(o.given))kv.push(['GivenName',sq(o.given)]);
+  if(clean(o.surname))kv.push(['Surname',sq(o.surname)]);
+  kv.push(['DisplayName',sq(name)]);
+  if(ou)kv.push(['Path',sq(ou)]);
+  if(clean(o.dept))kv.push(['Department',sq(o.dept)]);
+  if(clean(o.title))kv.push(['Title',sq(o.title)]);
+  kv.push(['AccountPassword','$pw']);
+  kv.push(['Enabled',o.enabled===false?'$false':'$true']);
+  kv.push(['ChangePasswordAtLogon',o.change===false?'$false':'$true']);
+  const w=Math.max(...kv.map(k=>k[0].length));
+  return [...HEAD,
+   `$pw = Read-Host -Prompt ${sq('Enter initial password for '+sam)} -AsSecureString`,
+   '$params = @{',...kv.map(k=>'    '+k[0].padEnd(w)+' = '+k[1]),'}',
+   `New-ADUser @params${s}${wi(o)}`].join('\n');
+ }
+
+ function bulk(o,E,W){
+  const g=clean(o.group);const s=srv(o,E);
+  need(g,'Enter the group name.',E);
+  offWarn(o,W);
+  const sv=s;
+  if(o.variant==='csv'){
+   const p=clean(o.csv),col=clean(o.col)||'SamAccountName';
+   need(p,'Enter the CSV file path.',E);
+   if(E.length)return null;
+   return [...HEAD,`$group   = ${sq(g)}`,`$csvPath = ${sq(p)}`,`$column  = ${sq(col)}`,
+    'foreach ($row in Import-Csv -Path $csvPath) {',
+    '    $u = $row.$column',
+    '    if ([string]::IsNullOrWhiteSpace($u)) { continue }',
+    '    try {',
+    `        Add-ADGroupMember -Identity $group -Members $u.Trim()${sv}${wi(o)} -ErrorAction Stop`,
+    '        Write-Host "Added: $u"',
+    '    } catch {',
+    '        Write-Warning "Failed: $u - $($_.Exception.Message)"',
+    '    }',
+    '}'].join('\n');
+  }
+  const seen={};const users=String(o.users||'').split(/\r\n|\r|\n|\u2028|\u2029|\u0085/).map(clean).filter(u=>{if(!u||seen[u.toLowerCase()])return false;seen[u.toLowerCase()]=1;return true;});
+  if(!users.length)E.push('Enter at least one username (one per line).');
+  if(E.length)return null;
+  return [...HEAD,`$group = ${sq(g)}`,'$users = @(',...users.map(u=>'    '+sq(u)),')',
+   'foreach ($u in $users) {','    try {',
+   `        Add-ADGroupMember -Identity $group -Members $u${sv}${wi(o)} -ErrorAction Stop`,
+   '        Write-Host "Added: $u"','    } catch {','        Write-Warning "Failed: $u - $($_.Exception.Message)"','    }','}'].join('\n');
+ }
+
+ function reset(o,E,W){
+  const u=clean(o.user);const s=srv(o,E);
+  need(u,'Enter the user to reset.',E);
+  W.push('The new password is NOT stored in this command. PowerShell will prompt you for it (hidden input). Share it with the user through a secure channel only.');
+  offWarn(o,W);
+  if(E.length)return null;
+  const l=[...HEAD,`$user = ${sq(u)}`,
+   `$pw = Read-Host -Prompt ${sq('Enter new password for '+u)} -AsSecureString`,
+   `Set-ADAccountPassword -Identity $user -Reset -NewPassword $pw${s}${wi(o)}`];
+  if(o.change!==false)l.push(`Set-ADUser -Identity $user -ChangePasswordAtLogon $true${s}${wi(o)}`);
+  if(o.unlock)l.push(`Unlock-ADAccount -Identity $user${s}${wi(o)}`);
+  return l.join('\n');
+ }
+ function unlock(o,E,W){
+  const u=clean(o.user);const s=srv(o,E);need(u,'Enter the user to unlock.',E);offWarn(o,W);
+  if(E.length)return null;
+  return [...HEAD,`Unlock-ADAccount -Identity ${sq(u)}${s}${wi(o)}`].join('\n');
+ }
+ function disable(o,E,W){
+  const u=clean(o.user);const s=srv(o,E);need(u,'Enter the account to disable.',E);
+  W.push('Disabling an account blocks sign-in right away. Double-check the account name first, and keep -WhatIf on for the first run.');
+  offWarn(o,W);
+  if(E.length)return null;
+  return [...HEAD,`Disable-ADAccount -Identity ${sq(u)}${s}${wi(o)}`].join('\n');
+ }
+ const FILES={query:'ad-query.ps1',create:'ad-create-user.ps1',bulk:'ad-bulk-add-group-members.ps1',reset:'ad-reset-password.ps1',unlock:'ad-unlock-account.ps1',disable:'ad-disable-account.ps1'};
+ function gen(mode,o){
+  const E=[],W=[];const f={query,create,bulk,reset,unlock,disable}[mode];
+  const cmd=f?f(o||{},E,W):null;
+  return{cmd:E.length?null:cmd,errors:E,warnings:W,file:FILES[mode]||'ad-command.ps1'};
+ }
+ return{gen,sq,clean,PROPS,DEFAULTS};
+})();
+/*ENDCORE*/
+
+/*UI*/
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id);
+const MODES=['query','create','bulk','reset','unlock','disable'];
+let propState={user:null,computer:null};
+function renderProps(){
+ const t=$('q_type').value,box=$('q_props');
+ if(propState._t){propState[propState._t]=[...box.querySelectorAll('input:checked')].map(c=>c.value);}
+ const sel=propState[t]||AD.DEFAULTS[t];box.innerHTML='';
+ AD.PROPS[t].forEach(p=>{const s=document.createElement('span');const i=document.createElement('input');i.type='checkbox';i.id='p_'+p;i.value=p;i.checked=sel.includes(p);const l=document.createElement('label');l.htmlFor=i.id;l.textContent=p;s.appendChild(i);s.appendChild(l);box.appendChild(s);});
+ propState._t=t;
+}
+function gather(mode){
+ const v=id=>$(id).value,c=id=>$(id).checked;
+ const base={server:v('server'),whatif:c('whatif')};
+ if(mode==='query')return Object.assign(base,{type:v('q_type'),state:v('q_state'),days:v('q_days'),method:v('q_method'),base:v('q_base'),extra:v('q_extra'),csv:v('q_csv'),props:[...$('q_props').querySelectorAll('input:checked')].map(i=>i.value)});
+ if(mode==='create')return Object.assign(base,{given:v('c_given'),surname:v('c_surname'),name:v('c_name'),sam:v('c_sam'),upn:v('c_upn'),ou:v('c_ou'),dept:v('c_dept'),title:v('c_title'),enabled:c('c_enabled'),change:c('c_change')});
+ if(mode==='bulk')return Object.assign(base,{variant:v('b_variant'),group:v('b_group'),users:v('b_users'),csv:v('b_csv'),col:v('b_col')});
+ if(mode==='reset')return Object.assign(base,{user:v('r_user'),change:c('r_change'),unlock:c('r_unlock')});
+ if(mode==='unlock')return Object.assign(base,{user:v('u_user')});
+ return Object.assign(base,{user:v('d_user')});
+}
+let last=null;
+function build(){
+ const mode=$('mode').value;
+ MODES.forEach(m=>$('s_'+m).hidden=m!==mode);
+ $('whatifBox').hidden=mode==='query';
+ $('b_listBox').hidden=$('b_variant').value!=='list';
+ $('b_csvBox').hidden=$('b_variant').value!=='csv';
+ const o=gather(mode);if(mode==='query')o.whatif=true;
+ const r=AD.gen(mode,o);last=r;
+ $('msg').textContent=r.errors.join(' ');
+ const w=$('warn');w.innerHTML='';r.warnings.forEach(t=>{const p=document.createElement('p');p.textContent='Warning: '+t;w.appendChild(p);});w.hidden=!r.warnings.length;
+ $('out').textContent=r.cmd||'# Fill in the required fields above to generate the command.';
+ $('copy').disabled=$('dl').disabled=!r.cmd;
+}
+$('mode').onchange=build;
+document.querySelectorAll('input,select,textarea').forEach(e=>{if(e.id!=='mode'&&e.id!=='theme'&&e.id!=='q_type'){e.oninput=build;e.onchange=build;}});
+$('q_props').addEventListener('change',build);
+$('q_type').onchange=()=>{renderProps();build()};
+function flash(b,t){const o=b.textContent;b.textContent=t;setTimeout(()=>b.textContent=o,1500)}
+$('copy').onclick=e=>{const b=e.target;const t=$('out').textContent;
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>flash(b,'Copied'),()=>flash(b,'Copy failed'));
+ else{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');flash(b,'Copied')}catch(x){flash(b,'Copy failed')}ta.remove();}};
+$('dl').onclick=()=>{if(!last||!last.cmd)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+last.cmd.split('\n').join('\r\n')+'\r\n'],{type:'text/plain'}));a.download=last.file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+(function(){const r=document.documentElement,b=$('theme');let t=null;try{t=localStorage.getItem('ps-theme')}catch(e){}
+if(!t)t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function set(v){r.setAttribute('data-theme',v);b.textContent=v==='dark'?'Light mode':'Dark mode';try{localStorage.setItem('ps-theme',v)}catch(e){}}
+set(t);b.onclick=()=>set(r.getAttribute('data-theme')==='dark'?'light':'dark')})();
+renderProps();build();
+}
+</script></body></html>
