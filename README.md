@@ -1,8 +1,8 @@
 # WorkStuff
 
-Windows helpdesk scripts and two offline web tools for desktop and endpoint support: Active Directory reports, remote event-log triage, patching, kiosk setup, a lobby display, and a Secret Santa draw.
+Scripts, runbooks, and small tools for desktop and endpoint support: Active Directory reports, remote event-log triage, patching, kiosk setup, read-only Microsoft 365 and Configuration Manager reports, ServiceNow runbooks and ticket templates, IBM i samples, and two offline web tools (a lobby display and a Secret Santa draw).
 
-Run the Active Directory scripts on a domain-joined Windows PC. The tables below name the scripts that need an elevated window. Scope is Active Directory, the local Windows endpoint, small file and drive utilities, and the two web tools. Each folder has its own README.
+Run the Active Directory scripts on a domain-joined Windows PC. The tables below name the scripts that need an elevated window. Scope is Active Directory, the local Windows endpoint, Microsoft 365, Configuration Manager, ServiceNow documentation, IBM i samples, small file and drive utilities, and the two web tools. Each folder has its own README. The Microsoft 365, Configuration Manager, and IBM i samples have not been run against a live tenant, site, or system; their READMEs say so.
 
 ## Layout
 
@@ -15,6 +15,9 @@ Run the Active Directory scripts on a domain-joined Windows PC. The tables below
 | [SecretSantaWeb](SecretSantaWeb/) | Secret Santa in one HTML file. Nothing is uploaded. |
 | [ServiceNow](ServiceNow/) | Service desk runbooks (password reset, new hire, SCCM, VPN, printers, M365, hardware, escalation), ticket templates (open, update, close, escalate, major incident, change), and ticket-writing standards. Links to the ticket note template tool in Utilities. |
 | [Linux](Linux/) | Offline local SAM password clear with `chntpw`, plus [CronBuilder](Linux/CronBuilder/), a single-file page that builds a crontab install command. |
+| [M365](M365/) | Read-only Microsoft 365 reports through Microsoft Graph and Exchange Online PowerShell: licenses, MFA registration, inactive users, mailbox sizes, shared mailbox permissions, OneDrive and Teams usage, connectivity check. |
+| [SCCM](SCCM/) | Configuration Manager reports (collection membership, application deployments, stale clients, update compliance) and client scripts (trigger client actions, copy client logs). |
+| [IBMi](IBMi/) | Illustrative RPGLE, CL, and SQL samples for IBM i: a customer report with embedded SQL, a CL wrapper, a library save job, and IBM i Services queries. |
 
 ## Requirements
 
