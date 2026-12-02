@@ -6,6 +6,10 @@ One script. It blanks a local Windows account password in an offline SAM hive wi
 |---|---|
 | `clear-offline-windows-password.sh` | Runs `chntpw` once. Sends `1` (clear the password), `q` (leave the user menu), then `y` (write the hive). Reboots only with `--reboot`. |
 
+## Web tools
+
+- [CronBuilder](CronBuilder/) is a single HTML file that builds a cron schedule and outputs one bash command to install the job in your crontab. Open `index.html` in a browser.
+
 ## Safety
 
 - This blanks a **local** account password stored in the SAM file you name. The next sign-in for that account uses an empty password until someone sets a new one. Active Directory passwords are not changed. A Microsoft account password is not in this file either.
