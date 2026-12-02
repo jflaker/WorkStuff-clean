@@ -7,6 +7,7 @@ Runbooks and ticket standards for day-to-day service desk and desktop support wo
 | Item | Contents |
 |---|---|
 | [Runbooks](Runbooks/) | Step-by-step guides for common ticket types. Start from [TEMPLATE.md](Runbooks/TEMPLATE.md) for a new one. |
+| [Templates](Templates/) | Copy-and-paste text for opening, updating, pending, closing, and escalating tickets, plus major incidents, change requests, knowledge articles, and shift handoffs. |
 | [Ticket-Standards.md](Ticket-Standards.md) | What a good work note, customer comment, and close note contain. |
 | [Ticket note templates](../Utilities/ServiceNowNotes/) | A one-file browser tool that builds plain-text work notes and customer comments. Open `index.html` in a browser. |
 

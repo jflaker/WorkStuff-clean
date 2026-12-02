@@ -13,7 +13,7 @@ Run the Active Directory scripts on a domain-joined Windows PC. The tables below
 | [Utilities](Utilities/) | Drive mapping, sort loose files by type, Secret Santa, a menu experiment, and a disabled SendKeys sample. |
 | [DisplayBoard](DisplayBoard/) | Lobby slideshow. A scheduled task mirrors a file share and a Chrome kiosk shows the pictures. |
 | [SecretSantaWeb](SecretSantaWeb/) | Secret Santa in one HTML file. Nothing is uploaded. |
-| [ServiceNow](ServiceNow/) | Service desk runbooks (password reset, new hire, SCCM, VPN, printers, M365, hardware, escalation) and ticket-writing standards. Links to the ticket note template tool in Utilities. |
+| [ServiceNow](ServiceNow/) | Service desk runbooks (password reset, new hire, SCCM, VPN, printers, M365, hardware, escalation), ticket templates (open, update, close, escalate, major incident, change), and ticket-writing standards. Links to the ticket note template tool in Utilities. |
 | [Linux](Linux/) | Offline local SAM password clear with `chntpw`, plus [CronBuilder](Linux/CronBuilder/), a single-file page that builds a crontab install command. |
 
 ## Requirements
