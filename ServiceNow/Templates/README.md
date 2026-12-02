@@ -17,3 +17,11 @@ Each template says where it goes: **Work note** is internal, and **Additional co
 | [Knowledge-Article.md](Knowledge-Article.md) | You write up a fix others can reuse. |
 | [Shift-Handoff.md](Shift-Handoff.md) | You pass open work to the next person at end of shift. |
 | [Customer-Messages.md](Customer-Messages.md) | Short customer-facing wording for common situations. |
+| [Problem-Record.md](Problem-Record.md) | Several incidents share an unknown cause, or one keeps coming back. |
+| [Access-Request.md](Access-Request.md) | A user needs access to a folder, application, or group. |
+| [Hardware-Loaner.md](Hardware-Loaner.md) | You lend a device while the user's own is repaired or replaced. |
+| [Software-Request.md](Software-Request.md) | A user asks for an application that is not installed. |
+| [Offboarding.md](Offboarding.md) | An employee or contractor leaves and access must end. |
+| [Security-Incident-Report.md](Security-Incident-Report.md) | A user reports phishing, a possible compromise, or a lost device. |
+| [Service-Request-Fulfillment.md](Service-Request-Fulfillment.md) | You work a standard catalog request. |
+| [SLA-Breach-Notice.md](SLA-Breach-Notice.md) | A ticket is about to miss, or has missed, its target. |
