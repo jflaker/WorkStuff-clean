@@ -1,0 +1,55 @@
+/* ----------------------------------------------------------------- */
+/* CUSTRPTC - CL wrapper for CUSTRPT (sample)                        */
+/*                                                                   */
+/* Checks that the file exists, calls the RPGLE program, and reports */
+/* the result with SNDPGMMSG. Illustrative only, not tested on a     */
+/* live system.                                                      */
+/*                                                                   */
+/* Source member type: CLLE                                          */
+/* Call:  CALL PGM(SAMPLELIB/CUSTRPTC) PARM(1000)                    */
+/* A numeric literal on CALL is passed as packed 15,5, which is why  */
+/* the parameter is declared that way here and in CUSTRPT.           */
+/* ----------------------------------------------------------------- */
+PGM        PARM(&MINBAL)
+
+DCL        VAR(&MINBAL)  TYPE(*DEC)  LEN(15 5)
+DCL        VAR(&RTNCODE) TYPE(*CHAR) LEN(1)
+DCL        VAR(&MSGID)   TYPE(*CHAR) LEN(7)
+DCL        VAR(&MSGDTA)  TYPE(*CHAR) LEN(256)
+DCL        VAR(&ERRFLAG) TYPE(*LGL)  VALUE('0')
+
+/* Any unexpected escape message goes to the ERROR label.            */
+MONMSG     MSGID(CPF0000 MCH0000) EXEC(GOTO CMDLBL(ERROR))
+
+SNDPGMMSG  MSG('CUSTRPTC started.') TOPGMQ(*EXT) MSGTYPE(*INFO)
+
+/* Stop early with a clear message if the file is missing.           */
+CHKOBJ     OBJ(SAMPLELIB/CUSTMAST) OBJTYPE(*FILE)
+MONMSG     MSGID(CPF9801) EXEC(DO)
+  SNDPGMMSG  MSGID(CPF9898) MSGF(QCPFMSG) +
+             MSGDTA('File SAMPLELIB/CUSTMAST not found.') +
+             MSGTYPE(*ESCAPE)
+ENDDO
+
+CALL       PGM(SAMPLELIB/CUSTRPT) PARM(&MINBAL &RTNCODE)
+
+IF         COND(&RTNCODE *NE '0') THEN(DO)
+  SNDPGMMSG  MSGID(CPF9898) MSGF(QCPFMSG) +
+             MSGDTA('CUSTRPT ended with an SQL error. See job log.') +
+             MSGTYPE(*ESCAPE)
+ENDDO
+
+SNDPGMMSG  MSG('CUSTRPTC completed.') TOPGMQ(*EXT) MSGTYPE(*INFO)
+RETURN
+
+ERROR:
+  /* Guard against looping if the handler itself fails.              */
+  IF         COND(&ERRFLAG) THEN(RETURN)
+  CHGVAR     VAR(&ERRFLAG) VALUE('1')
+  /* Pick up the message that sent us here and pass it on.           */
+  RCVMSG     PGMQ(*SAME) MSGTYPE(*EXCP) MSGDTA(&MSGDTA) MSGID(&MSGID)
+  SNDPGMMSG  MSGID(CPF9898) MSGF(QCPFMSG) +
+             MSGDTA('CUSTRPTC failed. Last message: ' *CAT &MSGID) +
+             MSGTYPE(*ESCAPE)
+
+ENDPGM

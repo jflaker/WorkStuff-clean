@@ -1,0 +1,43 @@
+/* ----------------------------------------------------------------- */
+/* SAVELIBC - Save one library to a save file (sample admin task)    */
+/*                                                                   */
+/* Creates the save file when it does not exist, clears it, and runs */
+/* SAVLIB to it. The save file lives in QGPL so the sample does not  */
+/* need a library of its own. Illustrative only, not tested on a     */
+/* live system. Review before running against real data.             */
+/*                                                                   */
+/* Source member type: CLLE                                          */
+/* Call:  CALL PGM(SAMPLELIB/SAVELIBC) PARM('SAMPLELIB' 'SAMPLESAV') */
+/* ----------------------------------------------------------------- */
+PGM        PARM(&LIB &SAVF)
+
+DCL        VAR(&LIB)  TYPE(*CHAR) LEN(10)
+DCL        VAR(&SAVF) TYPE(*CHAR) LEN(10)
+
+/* Send any unexpected failure back to the caller.                   */
+MONMSG     MSGID(CPF0000) EXEC(GOTO CMDLBL(ERROR))
+
+/* The library to save must exist.                                   */
+CHKOBJ     OBJ(QSYS/&LIB) OBJTYPE(*LIB)
+
+/* Create the save file only when it is not already there.           */
+CHKOBJ     OBJ(QGPL/&SAVF) OBJTYPE(*FILE)
+MONMSG     MSGID(CPF9801) EXEC(DO)
+  CRTSAVF    FILE(QGPL/&SAVF) TEXT('Sample library backup')
+ENDDO
+
+/* Empty the save file so the save starts clean.                     */
+CLRSAVF    FILE(QGPL/&SAVF)
+
+/* Save the library. DTACPR(*YES) compresses the data.               */
+SAVLIB     LIB(&LIB) DEV(*SAVF) SAVF(QGPL/&SAVF) DTACPR(*YES)
+
+SNDPGMMSG  MSG('Library saved to save file in QGPL. Check the job log.') +
+           MSGTYPE(*COMP)
+RETURN
+
+ERROR:
+  SNDPGMMSG  MSGID(CPF9898) MSGF(QCPFMSG) +
+             MSGDTA('SAVELIBC failed. See the job log for the cause.') +
+             MSGTYPE(*ESCAPE)
+ENDPGM
