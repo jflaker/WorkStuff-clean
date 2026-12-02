@@ -4,6 +4,7 @@ A ticket should make sense to someone who has never seen it. Use these as a chec
 
 ## Work notes (internal)
 
+- Plain words.  Someone who may be new or not be technical may read this ticket. keep it comfortable. 
 - Say what you did and what you saw, in order, with times when they matter.
 - Include the exact error text, device name, and software version when relevant.
 - Record what you ruled out, not just what worked.
