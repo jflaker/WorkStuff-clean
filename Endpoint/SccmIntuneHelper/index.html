@@ -61,6 +61,7 @@ button.sec{background:var(--tab);color:var(--fg);border:1px solid var(--bd)}
 <div><label for="climit">Limiting collection</label><input id="climit" value="All Systems"></div>
 </div>
 <pre id="wqlPs"></pre>
+<p class="hint err" id="wpmsg"></p>
 <button id="wqlPsCopy" type="button">Copy PowerShell</button>
 <p class="hint">Notes: version and client-version comparisons are string comparisons in WQL (so "10.0" sorts after "9.0"); use exact or prefix matches where it matters. Software and hardware conditions rely on hardware/software inventory being enabled. "Active/inactive" uses the client's activity status, not a live ping. Backslashes and quotes are escaped for you.</p>
 </section>
@@ -226,12 +227,12 @@ function defaults(defs,type){const o={_:type};defs[type].f.forEach(f=>o[f.k]=f.d
 function genWql(kind,join,rowList){
  const defs=kind==='user'?USR:DEV, errs=[], conds=[];
  rowList.forEach((r,i)=>{try{if(!defs[r._])throw new Error('unknown condition');conds.push(defs[r._].g(r,!!r.neg))}catch(e){errs.push('Condition '+(i+1)+': '+e.message)}});
- let q;
+ const bad=errs.length;let q;
  if(kind==='user')q='select SMS_R_User.ResourceID, SMS_R_User.ResourceType, SMS_R_User.Name, SMS_R_User.UniqueUserName, SMS_R_User.WindowsNTDomainName from SMS_R_User';
  else q='select SMS_R_System.ResourceId, SMS_R_System.ResourceType, SMS_R_System.Name, SMS_R_System.SMSUniqueIdentifier, SMS_R_System.ResourceDomainORWorkgroup, SMS_R_System.Client from SMS_R_System';
  if(conds.length)q+='\nwhere '+conds.join('\n  '+(join==='or'?'or':'and')+' ');
  else if(!errs.length)errs.push('No conditions: this query matches every '+(kind==='user'?'user':'device')+'.');
- return {q,errs};
+ return {q,errs,bad};
 }
 function genCollPs(kind,q,name,limit,site,prov){
  const U=kind==='user',L=[];
@@ -399,8 +400,14 @@ function applyPreset(){const k=$('ckind').value,defs=curDefs(),p=PRESETS[k][+$('
 function gcheck(){const s=clean($('site').value);$('gmsg').textContent=s&&!/^[A-Za-z0-9]{3}$/.test(s)?'Site code should be 3 letters/digits.':'';}
 function build(){
  gcheck();const k=$('ckind').value;
- const r=genWql(k,$('cjoin').value,rows);$('wqlOut').textContent=r.q;$('wmsg').textContent=r.errs.join(' | ');
- $('wqlPs').textContent=genCollPs(k,r.q,$('cname').value||'New collection',$('climit').value||(k==='user'?'All Users':'All Systems'),$('site').value,$('prov').value);
+ const r=genWql(k,$('cjoin').value,rows);
+ // any condition with a validation error: blank the query and everything built from it (never emit a query that silently drops a condition)
+ $('wqlCopy').disabled=$('wqlPsCopy').disabled=!!r.bad;
+ $('wpmsg').textContent=r.bad?'Blank: fix the condition error(s) in the query builder above to generate the collection PowerShell.':'';
+ $('wmsg').textContent=r.errs.join(' | ')+(r.bad?' | The WQL query and collection PowerShell are blank until this is fixed.':'');
+ if(r.bad){$('wqlOut').textContent='';$('wqlPs').textContent='';}
+ else{$('wqlOut').textContent=r.q;
+ $('wqlPs').textContent=genCollPs(k,r.q,$('cname').value||'New collection',$('climit').value||(k==='user'?'All Users':'All Systems'),$('site').value,$('prov').value);}
  buildReport();buildDet();
 }
 // reports
